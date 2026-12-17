@@ -87,13 +87,33 @@ if (!localStorage.getItem(K.logs)) {
 }
 
 // ---------- navigation ----------
+// Ghost loaders: placeholder shapes shown briefly while a screen's content loads.
+const SK_MS = 450;
+const skRow = () => '<div class="entry" aria-hidden="true"><span class="sk av"></span><div class="grow"><span class="sk" style="width:55%;height:14px"></span><span class="sk" style="width:80%"></span><span class="sk" style="width:40%"></span></div><div class="h"><span class="sk" style="width:44px;height:18px;margin-left:auto"></span><span class="sk" style="width:60px"></span></div></div>';
+const skRows = (n) => Array.from({ length: n }, skRow).join('');
+const skCard = (n) => '<div class="card" aria-hidden="true"><span class="sk" style="width:60%;height:16px"></span><span class="sk" style="width:85%;margin-bottom:10px"></span>' + skRows(n) + '</div>';
+const SKELETONS = {
+  home: {},
+  log: { todayLogs: () => skRows(2) },
+  update: { recentUpd: () => skRows(2) },
+  records: { recList: () => skCard(2) + skCard(1) }
+};
+const RENDER = { home: () => renderHome(), log: () => renderLog(), update: () => renderUpd(), records: () => renderRecords() };
+let loadToken = 0;
 function go(name) {
-  document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
+  const token = ++loadToken;
+  document.querySelectorAll('.screen').forEach((s) => { s.classList.toggle('on', s.id === 's-' + name); s.classList.remove('loading'); s.removeAttribute('aria-busy'); });
   window.scrollTo(0, 0);
-  if (name === 'home') renderHome();
-  if (name === 'log') renderLog();
-  if (name === 'update') renderUpd();
-  if (name === 'records') renderRecords();
+  if (!RENDER[name]) return;
+  const scr = $('s-' + name), sk = SKELETONS[name];
+  scr.classList.add('loading'); scr.setAttribute('aria-busy', 'true');
+  Object.keys(sk).forEach((id) => { $(id).innerHTML = sk[id](); });
+  if (name === 'log') { renderLog(); $('todayLogs').innerHTML = sk.todayLogs(); } // form is usable at once; only the list waits
+  setTimeout(() => {
+    if (token !== loadToken) return;
+    RENDER[name]();
+    scr.classList.remove('loading'); scr.removeAttribute('aria-busy');
+  }, SK_MS);
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-go]'); if (!b) return;
@@ -216,7 +236,15 @@ function renderSearch() {
   $('results').classList.toggle('hide', !m.length);
   $('noMatch').classList.toggle('hide', !q || m.length > 0);
 }
-$('q').oninput = renderSearch;
+let searchT;
+$('q').oninput = () => {
+  clearTimeout(searchT);
+  if (!$('q').value.trim()) { renderSearch(); return; }
+  $('noMatch').classList.add('hide');
+  $('results').innerHTML = Array.from({ length: 3 }, () => '<div class="emp" aria-hidden="true" style="padding:10px 12px;border-bottom:1px solid #EEF1F4"><span class="sk av"></span><div class="grow"><span class="sk" style="width:50%;height:14px"></span><span class="sk" style="width:70%"></span></div></div>').join('');
+  $('results').classList.remove('hide');
+  searchT = setTimeout(renderSearch, 250);
+};
 $('results').onclick = (e) => { const b = e.target.closest('[data-emp]'); if (b) pickEmp(b.dataset.emp); };
 function pickEmp(id) {
   sel = id; const e = emp(id);

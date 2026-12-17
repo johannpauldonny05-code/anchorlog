@@ -124,6 +124,13 @@ h3{font-size:16px;margin:4px 0 10px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:9;max-width:90vw}
 .install{background:#FFF8E6;border:1px solid #F1D79B;color:#5C4400;border-radius:12px;padding:12px 14px;font-size:14px;margin-bottom:14px}
 .install button{margin-top:8px}
+/* ghost loaders */
+.sk{display:block;border-radius:6px;background:#E6EAF0;background-image:linear-gradient(90deg,#E6EAF0 0,#F4F6F9 40%,#E6EAF0 80%);background-size:300% 100%;height:12px;margin:6px 0}
+.sk.av{border-radius:50%;width:44px;height:44px;margin:0}
+.loading [data-sk]{color:transparent!important;background:#E6EAF0;background-image:linear-gradient(90deg,#E6EAF0 0,#F4F6F9 40%,#E6EAF0 80%);background-size:300% 100%;border-radius:6px;min-width:5em;min-height:1em;width:fit-content}
+.loading .glance [data-sk]{min-width:2em;margin:0 auto 4px}
+.top .sk,.loading .top [data-sk]{background-color:#25405F;background-image:linear-gradient(90deg,#25405F 0,#335677 40%,#25405F 80%)}
+@media (prefers-reduced-motion:no-preference){.sk,.loading [data-sk]{animation:shim 1.2s linear infinite}@keyframes shim{from{background-position:100% 0}to{background-position:-50% 0}}}
 @media (prefers-reduced-motion:no-preference){.screen.on{animation:fade .18s ease-out}@keyframes fade{from{opacity:.4}}}
 </style>
 </head>
@@ -169,21 +176,21 @@ h3{font-size:16px;margin:4px 0 10px}
 <section class="screen" id="s-home" aria-labelledby="t-home">
   <div class="top">
     <div class="row">
-      <div class="who"><div class="av" id="hInit">SR</div><div><div style="font-weight:700" id="t-home">Welcome</div><div class="sub" id="hSub"></div></div></div>
+      <div class="who"><div class="av" id="hInit">SR</div><div><div style="font-weight:700" id="t-home" data-sk>Welcome</div><div class="sub" id="hSub" data-sk></div></div></div>
       <button class="signout" id="signOut">Sign out</button>
     </div>
-    <div class="sub" style="margin-top:14px" id="hDate"></div>
+    <div class="sub" style="margin-top:14px" id="hDate" data-sk></div>
   </div>
   <main>
     <div class="install hide" id="installTip"></div>
     <h3 style="margin-top:0">What would you like to do?</h3>
     <button class="big" data-go="log">
       <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-      <span><h2>Log hours</h2><p>Record your team's working hours, split into rope, non-rope and OT.</p><span class="st" id="hHours"></span></span>
+      <span><h2>Log hours</h2><p>Record your team's working hours, split into rope, non-rope and OT.</p><span class="st" id="hHours" data-sk></span></span>
     </button>
     <button class="big" data-go="update">
       <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14l-4-2-4 2-4-2z"/><path d="M8 9h8M8 13h5"/></svg></span>
-      <span><h2>Daily site update</h2><p>Report today's progress, manpower, safety and any issues on site.</p><span class="st" id="hUpd"></span></span>
+      <span><h2>Daily site update</h2><p>Report today's progress, manpower, safety and any issues on site.</p><span class="st" id="hUpd" data-sk></span></span>
     </button>
     <button class="big" data-go="records">
       <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
@@ -191,9 +198,9 @@ h3{font-size:16px;margin:4px 0 10px}
     </button>
     <div class="card">
       <h3 style="margin-top:0">Today at a glance</h3>
-      <div class="glance"><div><strong id="gE">0</strong><span>Hour entries</span></div><div><strong id="gH">0</strong><span>Total hours</span></div><div><strong id="gU">No</strong><span>Site update</span></div></div>
+      <div class="glance"><div><strong id="gE" data-sk>0</strong><span>Hour entries</span></div><div><strong id="gH" data-sk>0</strong><span>Total hours</span></div><div><strong id="gU" data-sk>No</strong><span>Site update</span></div></div>
     </div>
-    <p class="foot" id="hFoot"></p>
+    <p class="foot" id="hFoot" data-sk></p>
   </main>
 </section>
 
