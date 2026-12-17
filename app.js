@@ -1,0 +1,413 @@
+{
+// ---------- sample master data (demo) ----------
+const SUP = {
+  'SUP-07': { name: 'S. Rahman', site: 'Site A – Jetty' },
+  'SUP-12': { name: 'K. Fernandes', site: 'Site B – Tank farm' },
+  'SUP-15': { name: 'M. Al Amin', site: 'Site C – Substation' }
+};
+const EMP = [
+  { id: 'EMP-1042', name: 'Rahul Menon', role: 'Pipe Fitter', dept: 'Mechanical', shift: 'Day (06:00–14:00)', pay: 'Hourly', projects: ['P-24017', 'P-24045'] },
+  { id: 'EMP-1057', name: 'Maria Santos', role: 'Electrician', dept: 'Electrical', shift: 'Day (06:00–14:00)', pay: 'Hourly', projects: ['P-24022', 'P-24052'] },
+  { id: 'EMP-1103', name: 'Ahmed Hassan', role: 'Scaffolder', dept: 'Civil', shift: 'Day (07:00–15:30)', pay: 'Hourly', projects: ['P-24031'] },
+  { id: 'EMP-1121', name: 'John Okafor', role: 'Welder', dept: 'Mechanical', shift: 'Night (18:00–02:00)', pay: 'Hourly', projects: ['P-24017', 'P-24031', 'P-24045'] },
+  { id: 'EMP-1188', name: 'Li Wei', role: 'HSE Officer', dept: 'HSE', shift: 'Day (07:00–17:00)', pay: 'Monthly + OT', projects: ['P-24022', 'P-24045', 'P-24052'] },
+  { id: 'EMP-1215', name: 'Daniel Cruz', role: 'Rigger', dept: 'Lifting', shift: 'Day (06:00–14:00)', pay: 'Hourly', projects: ['P-24031', 'P-24052'] },
+  { id: 'EMP-1230', name: 'Priya Nair', role: 'Instrument Technician', dept: 'Instrumentation', shift: 'Day (07:00–15:30)', pay: 'Hourly', projects: ['P-24022'] }
+];
+const PRJ = {
+  'P-24017': { name: 'Tank farm upgrade – Zone A', clients: ['C-3107'] },
+  'P-24022': { name: 'Substation cabling', clients: ['C-3150', 'C-3152'] },
+  'P-24031': { name: 'Jetty refurbishment', clients: ['C-3201'] },
+  'P-24045': { name: 'Shutdown maintenance', clients: ['C-3107', 'C-3240'] },
+  'P-24052': { name: 'Fire water network', clients: ['C-3260'] }
+};
+const CLI = { 'C-3107': 'Client Alpha', 'C-3150': 'Client Bravo', 'C-3152': 'Client Bravo – East', 'C-3201': 'Client Charlie', 'C-3240': 'Client Delta', 'C-3260': 'Client Echo' };
+
+// ---------- storage ----------
+const K = { pw: 'al.passwords', logs: 'al.logs', upd: 'al.updates', sess: 'al.session' };
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Could not save on this phone (storage full or blocked).'); return false; } };
+
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const localInput = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+const parseLocal = (s) => { if (!s) return null; const d = new Date(s); return isNaN(d) ? null : d; };
+const dayKey = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const todayKey = () => dayKey(new Date());
+const fmtH = (h) => (Math.round(h * 100) / 100) + ' h';
+const fmtT = (d) => pad(d.getHours()) + ':' + pad(d.getMinutes());
+const fmtDay = (d) => dayKey(d) === todayKey() ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+const initials = (n) => n.replace(/[^A-Za-z ]/g, ' ').trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+const num = (v) => { const n = parseFloat(v); return isFinite(n) && n > 0 ? n : 0; };
+const supLabel = (id) => SUP[id].name + ' (' + id + ')';
+const emp = (id) => EMP.find((e) => e.id === id);
+let tt;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.remove('hide'); clearTimeout(tt); tt = setTimeout(() => t.classList.add('hide'), 2600); }
+// Password hashing (v2): PBKDF2-SHA256, random 16-byte salt per password, 310k iterations.
+// The v1 format (unsalted SHA-256) is only checked on sign-in, then upgraded to v2.
+const PBKDF_ITER = 310000;
+const toHex = (buf) => Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+const fromHex = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
+function needSubtle() { if (!(window.crypto && crypto.subtle)) throw new Error('Secure browser crypto is not available. Open AnchorLog over https.'); }
+async function legacyHash(pw, id) {
+  needSubtle();
+  return toHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('anchorlog|' + id + '|' + pw)));
+}
+async function pbkdf2(pw, saltHex, iter) {
+  needSubtle();
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: fromHex(saltHex), iterations: iter, hash: 'SHA-256' }, key, 256);
+  return toHex(bits);
+}
+function newRecord(pw) {
+  const salt = toHex(crypto.getRandomValues(new Uint8Array(16)).buffer);
+  return pbkdf2(pw, salt, PBKDF_ITER).then((h) => ({ v: 2, salt, iter: PBKDF_ITER, hash: h }));
+}
+
+// ---------- state ----------
+let me = null; // supervisor id
+let mode = 'signin';
+let sel = null; // selected employee id
+let lastLog = null, lastUpd = null;
+let upd = { weather: '', toolbox: '', incident: '' };
+let groupBy = 'emp';
+
+// seed sample entries on first run so lists aren't empty
+if (!localStorage.getItem(K.logs)) {
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  const at = (h, m) => { const x = new Date(d); x.setHours(h, m); return x.toISOString(); };
+  save(K.logs, [
+    { id: 's1', empId: 'EMP-1057', project: 'P-24022', client: 'C-3150', by: 'SUP-07', start: at(6, 0), end: at(14, 0), rope: 6, nonrope: 2, ot: 0, remarks: '', at: at(14, 10), sample: true },
+    { id: 's2', empId: 'EMP-1103', project: 'P-24031', client: 'C-3201', by: 'SUP-07', start: at(7, 0), end: at(15, 30), rope: 5, nonrope: 2, ot: 1.5, remarks: 'Stayed back to de-rig at Jetty B after wind stop.', at: at(15, 40), sample: true }
+  ]);
+  const y = new Date(d); y.setDate(y.getDate() - 1); y.setHours(17, 40);
+  save(K.upd, [{ id: 'u1', by: 'SUP-12', project: 'P-24017', at: y.toISOString(), weather: 'Windy', rope: 6, support: 3, done: 'Shell thickness readings on T-2 rows 1 to 6. Rigged 2 new drops on east side.', plan: 'Continue readings rows 7 to 12.', toolbox: 'Yes', incident: 'No', incidentText: '', issues: '', photos: 0, sample: true }]);
+}
+
+// ---------- navigation ----------
+function go(name) {
+  document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
+  window.scrollTo(0, 0);
+  if (name === 'home') renderHome();
+  if (name === 'log') renderLog();
+  if (name === 'update') renderUpd();
+  if (name === 'records') renderRecords();
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-go]'); if (!b) return;
+  if (b.dataset.reset) resetLog();
+  go(b.dataset.go);
+});
+
+// ---------- login ----------
+function setMode(m) {
+  mode = m;
+  const c = m === 'create';
+  $('loginTitle').textContent = c ? 'Create your password' : 'Sign in';
+  $('loginIntro').textContent = c ? 'First time on this phone? Enter your supervisor ID and choose a password.' : 'Use your supervisor ID and the password you created.';
+  $('pwLabel').textContent = c ? 'New password' : 'Password';
+  $('pw').autocomplete = c ? 'new-password' : 'current-password';
+  $('pw2Wrap').classList.toggle('hide', !c);
+  $('loginBtn').textContent = c ? 'Create password and sign in' : 'Sign in';
+  $('switchPrompt').textContent = c ? 'Already have a password?' : 'First time here?';
+  $('switchMode').textContent = c ? 'Sign in' : 'Create your password';
+  $('forgot').classList.toggle('hide', c);
+  msg('');
+}
+function msg(t, ok) { $('loginMsg').innerHTML = t ? '<div class="' + (ok ? 'ok' : 'err') + '">' + esc(t) + '</div>' : ''; }
+$('switchMode').onclick = () => setMode(mode === 'create' ? 'signin' : 'create');
+$('showPw').onclick = () => { const p = $('pw'), show = p.type === 'password'; p.type = show ? 'text' : 'password'; $('pw2').type = p.type; $('showPw').textContent = show ? 'Hide' : 'Show'; };
+// Self-service reset removed: it let anyone holding the phone wipe a password without proving who they are.
+$('forgot').onclick = () => { msg('To reset a password, contact the office. Only the office can reset it.'); };
+// Throttle: after 5 wrong passwords, wait 30 s, doubling each time (max 1 h). Stored on the phone,
+// so it slows casual guessing; a real lockout must be enforced on the office server.
+const THROTTLE_KEY = 'al.throttle', MAX_FAILS = 5;
+const throttleOf = (id) => load(THROTTLE_KEY, {})[id] || { n: 0, until: 0 };
+function recordFail(id) {
+  const t = load(THROTTLE_KEY, {}), s = t[id] || { n: 0, until: 0 };
+  s.n += 1;
+  if (s.n >= MAX_FAILS) s.until = Date.now() + Math.min(Math.pow(2, s.n - MAX_FAILS) * 30000, 3600000);
+  t[id] = s; save(THROTTLE_KEY, t);
+}
+function clearFails(id) { const t = load(THROTTLE_KEY, {}); delete t[id]; save(THROTTLE_KEY, t); }
+const normId = (v) => v.trim().toUpperCase().replace(/^SUP(\d)/, 'SUP-$1');
+$('loginForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const id = normId($('supId').value);
+  const pw = $('pw').value;
+  try {
+    if (mode === 'create') {
+      if (!SUP[id]) { msg('Supervisor ID not found. Demo IDs are SUP-07, SUP-12 and SUP-15.'); return; }
+      const pws = load(K.pw, {});
+      if (pws[id]) { msg(id + ' already has a password on this phone. Sign in instead.'); return; }
+      if (pw.length < 10) { msg('Password must be at least 10 characters.'); return; }
+      if (pw !== $('pw2').value) { msg('The two passwords do not match.'); return; }
+      pws[id] = await newRecord(pw); save(K.pw, pws);
+    } else {
+      const st = throttleOf(id);
+      if (st.until > Date.now()) { msg('Too many wrong attempts. Wait ' + Math.ceil((st.until - Date.now()) / 1000) + ' seconds and try again.'); return; }
+      const pws = load(K.pw, {}), rec = SUP[id] ? pws[id] : null;
+      // Same message for unknown ID, missing password and wrong password: no account enumeration.
+      if (!rec) { msg('ID or password is wrong.'); recordFail(id); return; }
+      const ok = typeof rec === 'string'
+        ? (await legacyHash(pw, id)) === rec
+        : (await pbkdf2(pw, rec.salt, rec.iter)) === rec.hash;
+      if (!ok) { recordFail(id); msg('ID or password is wrong.'); return; }
+      if (typeof rec === 'string') { pws[id] = await newRecord(pw); save(K.pw, pws); } // upgrade v1 -> v2
+    }
+  } catch (err) { msg(err.message || 'Sign-in failed.'); return; }
+  clearFails(id);
+  me = id;
+  const keep = $('keep').checked;
+  const sess = JSON.stringify({ id, exp: Date.now() + (keep ? 7 * 86400000 : 12 * 3600000) });
+  try { (keep ? localStorage : sessionStorage).setItem(K.sess, sess); (keep ? sessionStorage : localStorage).removeItem(K.sess); } catch (err) {}
+  $('pw').value = ''; $('pw2').value = '';
+  resetLog(); resetUpd();
+  go('home');
+};
+$('signOut').onclick = () => { try { localStorage.removeItem(K.sess); sessionStorage.removeItem(K.sess); } catch (e) {} me = null; setMode('signin'); go('login'); };
+
+// ---------- home ----------
+function todays(list) { return list.filter((x) => dayKey(new Date(x.at)) === todayKey()); }
+function renderHome() {
+  const s = SUP[me];
+  $('hInit').textContent = initials(s.name);
+  $('t-home').textContent = 'Welcome, ' + s.name;
+  $('hSub').textContent = me + ' · ' + s.site;
+  $('hDate').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const logs = todays(load(K.logs, [])).filter((l) => l.by === me);
+  const ups = todays(load(K.upd, [])).filter((u) => u.by === me);
+  const hrs = logs.reduce((a, l) => a + l.rope + l.nonrope + l.ot, 0);
+  $('hHours').textContent = logs.length ? logs.length + ' logged by you today' : 'Nothing logged by you today';
+  $('hUpd').textContent = ups.length ? 'Sent today at ' + fmtT(new Date(ups[ups.length - 1].at)) : 'Not sent today';
+  $('gE').textContent = logs.length; $('gH').textContent = Math.round(hrs * 10) / 10; $('gU').textContent = ups.length ? 'Sent' : 'No';
+  $('hFoot').textContent = 'Everything you submit is saved under your name, ' + supLabel(me) + '.';
+  installTip();
+}
+function installTip() {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const el = $('installTip');
+  if (standalone) { el.classList.add('hide'); return; }
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  el.innerHTML = ios ? '<strong>Add AnchorLog to your home screen:</strong> in Safari tap the Share button, then "Add to Home Screen".'
+    : '<strong>Install AnchorLog:</strong> open the browser menu (⋮) and tap "Install app" or "Add to Home screen".' + (deferred ? '<button class="btn small" id="doInstall">Install now</button>' : '');
+  el.classList.remove('hide');
+  const b = $('doInstall'); if (b) b.onclick = async () => { deferred.prompt(); await deferred.userChoice; deferred = null; installTip(); };
+}
+let deferred = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; if (me) installTip(); });
+
+// ---------- log hours ----------
+function resetLog() {
+  sel = null; $('q').value = '';
+  const s = new Date(); s.setHours(7, 0, 0, 0); const en = new Date(s); en.setHours(17, 0);
+  $('start').value = localInput(s); $('end').value = localInput(en);
+  ['rope', 'nonrope', 'ot', 'remarks'].forEach((k) => $(k).value = '');
+  $('logErr').classList.add('hide');
+  fillProjects();
+}
+function duration() { const a = parseLocal($('start').value), b = parseLocal($('end').value); return a && b ? (b - a) / 3600000 : 0; }
+function renderSearch() {
+  const q = $('q').value.trim().toLowerCase();
+  const m = q ? EMP.filter((e) => e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q)).slice(0, 5) : [];
+  $('results').innerHTML = m.map((e) => '<button type="button" role="option" data-emp="' + esc(e.id) + '"><span class="av">' + esc(initials(e.name)) + '</span><span><strong>' + esc(e.name) + '</strong><small>' + esc(e.id) + ' · ' + esc(e.role) + '</small></span></button>').join('');
+  $('results').classList.toggle('hide', !m.length);
+  $('noMatch').classList.toggle('hide', !q || m.length > 0);
+}
+$('q').oninput = renderSearch;
+$('results').onclick = (e) => { const b = e.target.closest('[data-emp]'); if (b) pickEmp(b.dataset.emp); };
+function pickEmp(id) {
+  sel = id; const e = emp(id);
+  $('q').value = e.name; $('results').classList.add('hide');
+  fillProjects();
+  if (e.projects.length === 1) { $('project').value = e.projects[0]; fillClients(); }
+  renderLog();
+}
+function renderEmp() {
+  const e = sel && emp(sel);
+  $('empSearch').classList.toggle('hide', !!e);
+  $('empCard').classList.toggle('hide', !e);
+  if (!e) return;
+  $('empCard').innerHTML = '<div class="emp"><span class="av">' + esc(initials(e.name)) + '</span><div class="grow"><strong>' + esc(e.name) + '</strong><div class="hint">' + esc(e.id) + '</div></div><button type="button" class="link" id="chgEmp">Change</button></div>' +
+    '<div class="kv"><div><span>Designation</span>' + esc(e.role) + '</div><div><span>Department</span>' + esc(e.dept) + '</div><div><span>Shift</span>' + esc(e.shift) + '</div><div><span>Pay type</span>' + esc(e.pay) + '</div></div>' +
+    '<div style="margin-top:12px"><span class="hint">Assigned projects</span><div>' + e.projects.map((p) => '<span class="tag">' + esc(p) + ' · ' + esc(PRJ[p].name) + '</span>').join('') + '</div></div>';
+  $('chgEmp').onclick = () => { sel = null; $('q').value = ''; fillProjects(); renderLog(); $('q').focus(); };
+}
+function fillProjects() {
+  const e = sel && emp(sel);
+  const ids = e ? e.projects : Object.keys(PRJ);
+  const cur = $('project').value;
+  $('project').innerHTML = '<option value="">' + (e ? 'Select project' : 'Select an employee first') + '</option>' + ids.map((p) => '<option value="' + p + '">' + p + ' – ' + esc(PRJ[p].name) + '</option>').join('');
+  $('project').disabled = !e;
+  if (ids.includes(cur)) $('project').value = cur;
+  fillClients();
+}
+function fillClients() {
+  const p = $('project').value; const ids = p ? PRJ[p].clients : [];
+  const cur = $('client').value;
+  $('client').innerHTML = '<option value="">' + (p ? 'Select client' : 'Select a project first') + '</option>' + ids.map((c) => '<option value="' + c + '">' + c + ' – ' + esc(CLI[c]) + '</option>').join('');
+  $('client').disabled = !p;
+  if (ids.length === 1) $('client').value = ids[0]; else if (ids.includes(cur)) $('client').value = cur;
+  $('clientHint').textContent = !p ? '' : ids.length === 1 ? 'Filled in: this project has one client.' : 'This project has ' + ids.length + ' clients.';
+}
+$('project').onchange = () => { fillClients(); renderLog(); };
+$('client').onchange = renderLog;
+['start', 'end'].forEach((k) => $(k).oninput = () => { const d = duration(); if (d > 0) $('slider').value = Math.min(16, Math.max(0.5, Math.round(d * 2) / 2)); renderLog(); });
+$('slider').oninput = () => { const a = parseLocal($('start').value); if (!a) return; $('end').value = localInput(new Date(a.getTime() + $('slider').value * 3600000)); renderLog(); };
+['rope', 'nonrope', 'ot'].forEach((k) => $(k).oninput = renderLog);
+$('remarks').oninput = () => { $('rc').textContent = $('remarks').value.length + ' / 500 characters'; };
+function check() {
+  const d = duration(), r = num($('rope').value), n = num($('nonrope').value), o = num($('ot').value), sum = r + n + o;
+  const problems = [];
+  if (!sel) problems.push('choose an employee');
+  if (d <= 0) problems.push('fix the working time');
+  else if (d > 24) problems.push('keep the shift under 24 hours');
+  else if (Math.abs(sum - d) > 0.001) problems.push('make the breakdown add up to ' + fmtH(d));
+  if (!$('project').value) problems.push('pick a project');
+  if (!$('client').value) problems.push('pick a client');
+  return { d, r, n, o, sum, problems };
+}
+function renderLog() {
+  $('lToday').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  $('lBy').textContent = 'Logged by ' + supLabel(me);
+  renderEmp();
+  const c = check();
+  $('timeErr').classList.toggle('hide', c.d > 0);
+  $('durLabel').textContent = c.d > 0 ? fmtH(c.d) : '–';
+  $('mustAdd').textContent = c.d > 0 ? 'Must add up to ' + fmtH(c.d) : '';
+  const good = c.d > 0 && Math.abs(c.sum - c.d) < 0.001;
+  const bd = $('bd'); bd.className = 'sum ' + (good ? 'good' : 'bad');
+  bd.textContent = good ? '✓ Breakdown matches total: ' + fmtH(c.sum) : c.sum === 0 ? 'Enter rope, non-rope and OT hours (' + fmtH(0) + ' of ' + fmtH(Math.max(c.d, 0)) + ')' : (c.sum > c.d ? 'Too many hours: ' : 'Missing hours: ') + fmtH(c.sum) + ' of ' + fmtH(Math.max(c.d, 0)) + ' (' + (c.sum > c.d ? '+' : '−') + fmtH(Math.abs(c.d - c.sum)) + ')';
+  $('submitLog').disabled = c.problems.length > 0;
+  $('submitHint').textContent = c.problems.length ? 'To submit: ' + c.problems.join(', ') + '.' : 'Ready to submit under your name.';
+  renderTodayLogs();
+}
+function entryHtml(l) {
+  const e = emp(l.empId) || { name: l.empId }, s = new Date(l.start), en = new Date(l.end), tot = l.rope + l.nonrope + l.ot;
+  return '<div class="entry"><span class="av">' + esc(initials(e.name)) + '</span><div class="grow"><strong>' + esc(e.name) + '</strong><span class="meta">' + esc(l.empId) + ' · ' + esc(l.project) + ' · ' + esc(l.client) + '</span><span class="meta">Rope ' + fmtH(l.rope) + ' · Non-rope ' + fmtH(l.nonrope) + ' · OT ' + fmtH(l.ot) + '</span><div class="by">Logged by ' + esc(SUP[l.by] ? supLabel(l.by) : l.by) + (l.sample ? ' · sample' : '') + '</div>' + (l.remarks ? '<q>' + esc(l.remarks) + '</q>' : '') + '</div><div class="h"><strong>' + fmtH(tot) + '</strong><small>' + fmtDay(s) + '</small><small>' + fmtT(s) + '–' + fmtT(en) + '</small></div></div>';
+}
+function renderTodayLogs() {
+  const logs = todays(load(K.logs, [])).reverse();
+  const tot = logs.reduce((a, l) => a + l.rope + l.nonrope + l.ot, 0);
+  $('logSum').textContent = logs.length ? logs.length + ' entries · ' + fmtH(tot) : '';
+  $('todayLogs').innerHTML = logs.length ? logs.map(entryHtml).join('') : '<p class="empty">No hours logged today yet.</p>';
+}
+$('logForm').onsubmit = (e) => {
+  e.preventDefault();
+  const c = check();
+  if (c.problems.length) { $('logErr').textContent = 'Please ' + c.problems.join(', ') + '.'; $('logErr').classList.remove('hide'); return; }
+  const entry = { id: 'L' + Date.now(), empId: sel, project: $('project').value, client: $('client').value, by: me, start: parseLocal($('start').value).toISOString(), end: parseLocal($('end').value).toISOString(), rope: c.r, nonrope: c.n, ot: c.o, remarks: $('remarks').value.trim().slice(0, 500), at: new Date().toISOString() };
+  const logs = load(K.logs, []); logs.push(entry);
+  if (!save(K.logs, logs)) return;
+  lastLog = entry;
+  const e2 = emp(entry.empId), s = new Date(entry.start), en = new Date(entry.end);
+  const rows = [['Logged by', supLabel(me)], ['Employee', e2.name + ' (' + e2.id + ')'], ['Time', fmtDay(s) + ' ' + fmtT(s) + ' – ' + fmtDay(en) + ' ' + fmtT(en)], ['Hours', fmtH(c.sum)], ['Breakdown', 'Rope ' + fmtH(c.r) + ' · Non-rope ' + fmtH(c.n) + ' · OT ' + fmtH(c.o)], ['Project', entry.project + ' – ' + PRJ[entry.project].name], ['Client', entry.client + ' – ' + CLI[entry.client]]];
+  if (entry.remarks) rows.push(['Remarks', entry.remarks]);
+  $('logOkList').innerHTML = rows.map(([k, v]) => '<div><span>' + esc(k) + '</span><span>' + esc(v) + '</span></div>').join('');
+  go('logok');
+};
+
+// ---------- daily update ----------
+const CHIPS = { weather: ['Clear', 'Hot', 'Windy', 'Rain', 'Dust / sand'], toolbox: ['Yes', 'No'], incident: ['No', 'Yes'] };
+function chipsHtml(key) { return CHIPS[key].map((o) => '<button type="button" class="chip" data-k="' + key + '" data-v="' + esc(o) + '" aria-pressed="' + (upd[key] === o) + '">' + esc(o) + '</button>').join(''); }
+document.addEventListener('click', (e) => { const b = e.target.closest('.chip[data-k]'); if (!b) return; upd[b.dataset.k] = upd[b.dataset.k] === b.dataset.v ? '' : b.dataset.v; renderUpd(); });
+function resetUpd() {
+  upd = { weather: '', toolbox: '', incident: '' };
+  ['uRope', 'uSupport', 'uDone', 'uPlan', 'uInc', 'uIssues'].forEach((k) => $(k).value = '');
+  $('uPhotos').value = '';
+  $('uProject').innerHTML = '<option value="">Select project</option>' + Object.keys(PRJ).map((p) => '<option value="' + p + '">' + p + ' – ' + esc(PRJ[p].name) + '</option>').join('');
+  $('updErr').classList.add('hide');
+}
+function updProblems() {
+  const p = [];
+  if (!$('uProject').value) p.push('pick the site / project');
+  if (!$('uDone').value.trim()) p.push('describe the work done today');
+  if (!upd.toolbox) p.push('answer the toolbox talk question');
+  if (!upd.incident) p.push('answer the incident question');
+  if (upd.incident === 'Yes' && !$('uInc').value.trim()) p.push('say what happened');
+  return p;
+}
+function renderUpd() {
+  $('uToday').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  $('uBy').textContent = 'Sent by ' + supLabel(me);
+  ['weather', 'toolbox', 'incident'].forEach((k) => $(k).innerHTML = chipsHtml(k));
+  $('incWrap').classList.toggle('hide', upd.incident !== 'Yes');
+  const mp = num($('uRope').value) + num($('uSupport').value);
+  $('mpTotal').textContent = mp ? '· ' + mp + ' total' : '';
+  const n = $('uPhotos').files.length; $('photoNote').textContent = n ? n + ' photo' + (n > 1 ? 's' : '') + ' selected. In the demo, photos are counted but not stored.' : 'In the demo, photos are counted but not stored.';
+  const p = updProblems();
+  $('sendUpd').disabled = p.length > 0;
+  $('updHint').textContent = p.length ? 'To send: ' + p.join(', ') + '.' : 'Ready to send under your name.';
+  const ups = load(K.upd, []).slice().reverse().slice(0, 5);
+  $('recentUpd').innerHTML = ups.length ? ups.map((u) => '<div class="entry"><div class="grow"><strong>' + esc(u.project) + '</strong> <span class="hint">' + esc(fmtDay(new Date(u.at))) + ' ' + fmtT(new Date(u.at)) + '</span><span class="meta">' + esc(SUP[u.by] ? supLabel(u.by) : u.by) + ' · ' + (num(u.rope) + num(u.support)) + ' on site' + (u.weather ? ' · ' + esc(u.weather) : '') + (u.sample ? ' · sample' : '') + '</span><span class="meta" style="color:var(--ink)">' + esc(u.done) + '</span></div></div>').join('') : '<p class="empty">No updates yet.</p>';
+}
+['uRope', 'uSupport', 'uDone', 'uInc', 'uPhotos'].forEach((k) => $(k).addEventListener(k === 'uPhotos' ? 'change' : 'input', renderUpd));
+$('uProject').onchange = renderUpd;
+function waText(u) {
+  const d = new Date(u.at);
+  const head = ['*Daily site update*', 'Date: ' + d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + fmtT(d), 'Supervisor: ' + supLabel(u.by), 'Project: ' + u.project + ' – ' + PRJ[u.project].name, u.weather && 'Weather: ' + u.weather, 'Manpower: ' + num(u.rope) + ' rope, ' + num(u.support) + ' support (' + (num(u.rope) + num(u.support)) + ' total)'].filter(Boolean).join('\n');
+  const parts = [head, '*Work done today*\n' + u.done, u.plan && '*Plan for tomorrow*\n' + u.plan, '*Safety*\nToolbox talk: ' + u.toolbox + '\nIncident / near miss: ' + u.incident + (u.incidentText ? ' – ' + u.incidentText : ''), u.issues && '*Issues / materials*\n' + u.issues, u.photos && 'Photos: ' + u.photos + ' (attach separately)'];
+  return parts.filter(Boolean).join('\n\n');
+}
+$('updForm').onsubmit = (e) => {
+  e.preventDefault();
+  const p = updProblems();
+  if (p.length) { $('updErr').textContent = 'Please ' + p.join(', ') + '.'; $('updErr').classList.remove('hide'); return; }
+  const u = { id: 'U' + Date.now(), by: me, project: $('uProject').value, at: new Date().toISOString(), weather: upd.weather, rope: num($('uRope').value), support: num($('uSupport').value), done: $('uDone').value.trim(), plan: $('uPlan').value.trim(), toolbox: upd.toolbox, incident: upd.incident, incidentText: upd.incident === 'Yes' ? $('uInc').value.trim() : '', issues: $('uIssues').value.trim(), photos: $('uPhotos').files.length };
+  const list = load(K.upd, []); list.push(u);
+  if (!save(K.upd, list)) return;
+  lastUpd = u;
+  $('updOkText').textContent = u.project + ' · saved under ' + supLabel(me) + ' at ' + fmtT(new Date(u.at));
+  $('waText').textContent = waText(u);
+  resetUpd();
+  go('updok');
+};
+$('copyWa').onclick = async () => { try { await navigator.clipboard.writeText($('waText').textContent); toast('Copied. Paste it into WhatsApp.'); } catch (e) { toast('Could not copy. Press and hold the text to copy it.'); } };
+$('shareWa').onclick = async () => {
+  const text = $('waText').textContent;
+  if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+};
+
+// ---------- records ----------
+function renderRecords() {
+  $('byEmp').setAttribute('aria-pressed', groupBy === 'emp'); $('byPrj').setAttribute('aria-pressed', groupBy === 'prj');
+  // Supervisors see only the entries they saved; project-wide views belong to the office server.
+  const logs = load(K.logs, []).filter((l) => l.by === me).slice().sort((a, b) => b.start.localeCompare(a.start));
+  if (!logs.length) { $('recList').innerHTML = '<div class="card"><p class="empty">No hour entries yet.</p></div>'; return; }
+  const groups = {};
+  logs.forEach((l) => { const k = groupBy === 'emp' ? l.empId : l.project; (groups[k] = groups[k] || []).push(l); });
+  $('recList').innerHTML = Object.keys(groups).sort().map((k) => {
+    const g = groups[k], t = (f) => g.reduce((a, l) => a + l[f], 0);
+    const title = groupBy === 'emp' ? (emp(k) ? emp(k).name + ' · ' + k : k) : k + ' · ' + (PRJ[k] ? PRJ[k].name : '');
+    return '<div class="card"><h3 style="margin:0 0 2px">' + esc(title) + '</h3><p class="hint" style="margin:0 0 6px">' + g.length + ' entries · ' + fmtH(t('rope') + t('nonrope') + t('ot')) + ' (rope ' + fmtH(t('rope')) + ', non-rope ' + fmtH(t('nonrope')) + ', OT ' + fmtH(t('ot')) + ')</p>' + g.map(entryHtml).join('') + '</div>';
+  }).join('');
+}
+$('byEmp').onclick = () => { groupBy = 'emp'; renderRecords(); };
+$('byPrj').onclick = () => { groupBy = 'prj'; renderRecords(); };
+$('exportCsv').onclick = () => {
+  const logs = load(K.logs, []).filter((l) => l.by === me);
+  // Neutralise spreadsheet formulas (CSV injection): a leading = + - @ or tab/CR is treated as text.
+  const safe = (v) => { const s = String(v ?? ''); return /^[=+\-@\t\r]/.test(s) ? "'" + s : s; };
+  const q = (v) => '"' + safe(v).replace(/"/g, '""') + '"';
+  const head = ['Employee ID', 'Employee name', 'Project', 'Client', 'Start', 'End', 'Total hours', 'Rope hours', 'Non-rope hours', 'OT hours', 'Remarks', 'Logged by', 'Logged at'];
+  const rows = logs.map((l) => { const s = new Date(l.start), e = new Date(l.end); return [l.empId, emp(l.empId) ? emp(l.empId).name : '', l.project, l.client, dayKey(s) + ' ' + fmtT(s), dayKey(e) + ' ' + fmtT(e), l.rope + l.nonrope + l.ot, l.rope, l.nonrope, l.ot, l.remarks, SUP[l.by] ? supLabel(l.by) : l.by, l.at]; });
+  const csv = '\ufeff' + [head, ...rows].map((r) => r.map(q).join(',')).join('\r\n');
+  const file = new File([csv], 'anchorlog-hours-' + todayKey() + '.csv', { type: 'text/csv' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: 'AnchorLog hours' }).catch(() => {}); return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+};
+$('clearAll').onclick = () => $('clearConfirm').classList.remove('hide');
+$('clearNo').onclick = () => $('clearConfirm').classList.add('hide');
+$('clearYes').onclick = () => { Object.values(K).forEach((k) => { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {} }); location.reload(); };
+
+// ---------- boot ----------
+setMode('signin');
+resetLog(); resetUpd();
+let saved = null; try { saved = JSON.parse(localStorage.getItem(K.sess) || sessionStorage.getItem(K.sess) || 'null'); } catch (e) {}
+if (saved && SUP[saved.id] && saved.exp > Date.now()) { me = saved.id; go('home'); } else { try { localStorage.removeItem(K.sess); sessionStorage.removeItem(K.sess); } catch (e) {} go('login'); }
+
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}

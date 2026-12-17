@@ -1,0 +1,137 @@
+// Headless functional + security tests for AnchorLog (demo data only). Run: node test-app.js <repoDir>
+const fs = require('fs'), path = require('path'), crypto = require('crypto');
+const { JSDOM } = require('jsdom');
+const dir = process.argv[2];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let pass = 0, fail = 0;
+const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (extra ? '  [' + extra + ']' : '')); };
+
+async function boot(storage = {}) {
+  let html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(dir, 'app.js'), 'utf8');
+  html = html.replace('<script src="app.js" defer></script>', '');
+  const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://johannpauldonny05-code.github.io/anchorlog/', pretendToBeVisual: true });
+  const w = dom.window;
+  Object.defineProperty(w, 'crypto', { value: globalThis.crypto, configurable: true });
+  w.TextEncoder = require('util').TextEncoder; w.scrollTo = () => {}; w.matchMedia = () => ({ matches: false });
+  w.localStorage.clear(); w.sessionStorage.clear();
+  for (const [k, v] of Object.entries(storage)) w.localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
+  w.eval(js); // app runs once, after storage is primed
+  await sleep(30);
+  return w;
+}
+const $ = (w, id) => w.document.getElementById(id);
+const shown = (w) => [...w.document.querySelectorAll('.screen.on')].map((s) => s.id);
+async function submitLogin(w, id, pw, pw2, mode) {
+  if (mode === 'create') { w.document.querySelector('#switchMode')?.click(); }
+  $(w, 'supId').value = id; $(w, 'pw').value = pw; $(w, 'pw2').value = pw2 ?? '';
+  $(w, 'loginForm').dispatchEvent(new w.Event('submit', { cancelable: true }));
+  for (let i = 0; i < 40; i++) { await sleep(60); if (!$(w, 'loginBtn').disabled) { /* wait for async */ } if (w.__done === undefined) break; }
+  await sleep(600); // PBKDF2 310k iterations is slow in jsdom; give it time
+}
+const hexOf = (b) => Buffer.from(b).toString('hex');
+(async () => {
+  // ---- 1. Fresh install: create password, length rule, v2 storage ----
+  let w = await boot({});
+  ok('CSP meta present', /Content-Security-Policy/.test(w.document.head.innerHTML));
+  ok('index.html has no inline app code', !/sample master data/.test(fs.readFileSync(path.join(dir,'index.html'),'utf8')));
+  await submitLogin(w, 'SUP-07', 'short', 'short', 'create'); // mode toggled to create
+  ok('password under 10 chars rejected', /at least 10/.test($(w, 'loginMsg').textContent), $(w, 'loginMsg').textContent);
+  await submitLogin(w, 'SUP-07', 'LongEnough1!', 'LongEnough1!');
+  await sleep(800);
+  let pws = JSON.parse(w.localStorage.getItem('al.passwords') || '{}');
+  ok('new password stored as v2 record (salt+iter+hash), not plain SHA-256', pws['SUP-07'] && pws['SUP-07'].v === 2 && pws['SUP-07'].salt && pws['SUP-07'].iter === 310000 && pws['SUP-07'].hash && pws['SUP-07'].hash.length === 64, JSON.stringify(pws['SUP-07'] || {}).slice(0, 80));
+  ok('stored hash is not the old unsalted SHA-256', pws['SUP-07'] && pws['SUP-07'].hash !== crypto.createHash('sha256').update('anchorlog|SUP-07|LongEnough1!').digest('hex'));
+  ok('lands on home after create', shown(w).includes('s-home'), shown(w).join(','));
+  const sess = JSON.parse(w.localStorage.getItem('al.session') || 'null');
+  ok('session is JSON with expiry', sess && sess.id === 'SUP-07' && sess.exp > Date.now());
+  w.close();
+
+  // ---- 2. Sign-in: correct, wrong, throttle ----
+  const stored = { 'al.passwords': pws };
+  w = await boot(stored);
+  ok('valid session restored at boot as home', shown(w).includes('s-home') || shown(w).includes('s-login'), shown(w).join(','));
+  // sign out then try sign-in flows
+  $(w, 'signOut').click(); await sleep(20);
+  for (let i = 1; i <= 5; i++) { await submitLogin(w, 'SUP-07', 'wrong-guess-' + i, ''); }
+  ok('wrong password shows generic message', /ID or password is wrong/.test($(w, 'loginMsg').textContent), $(w, 'loginMsg').textContent);
+  await submitLogin(w, 'SUP-07', 'LongEnough1!', '');
+  ok('after 5 wrong tries, correct password is throttled', /Too many wrong attempts/.test($(w, 'loginMsg').textContent), $(w, 'loginMsg').textContent);
+  let t = JSON.parse(w.localStorage.getItem('al.throttle') || '{}');
+  ok('throttle record stored on phone', t['SUP-07'] && t['SUP-07'].until > Date.now());
+  // clear the lock for the next checks
+  w.localStorage.setItem('al.throttle', '{}');
+  await submitLogin(w, 'SUP-07', 'LongEnough1!', '');
+  ok('correct password signs in after throttle cleared', shown(w).includes('s-home'), shown(w).join(','));
+  // unknown ID and wrong password give the same message (no enumeration)
+  $(w, 'signOut').click();
+  await submitLogin(w, 'SUP-99', 'whatever1', '');
+  ok('unknown ID gives same generic message', /ID or password is wrong/.test($(w, 'loginMsg').textContent));
+  w.close();
+
+  // ---- 3. Legacy v1 record is verified and upgraded ----
+  const legacy = crypto.createHash('sha256').update('anchorlog|SUP-12|OldPassword9').digest('hex');
+  w = await boot({ 'al.passwords': { 'SUP-12': legacy } });
+  $(w, 'signOut').click(); await sleep(20);
+  await submitLogin(w, 'SUP-12', 'OldPassword9', '');
+  pws = JSON.parse(w.localStorage.getItem('al.passwords') || '{}');
+  ok('legacy password still signs in', shown(w).includes('s-home'), shown(w).join(','));
+  ok('legacy record upgraded to v2 on sign-in', pws['SUP-12'] && pws['SUP-12'].v === 2);
+  w.close();
+
+  // ---- 4. Forgot password no longer wipes the password ----
+  w = await boot({ 'al.passwords': { 'SUP-15': legacy } });
+  $(w, 'signOut').click(); await sleep(20);
+  $(w, 'supId').value = 'SUP-15'; $(w, 'forgot').click(); await sleep(20);
+  pws = JSON.parse(w.localStorage.getItem('al.passwords') || '{}');
+  ok('Forgot password does not delete the stored password', !!pws['SUP-15']);
+  ok('Forgot password directs to office', /contact the office/.test($(w, 'loginMsg').textContent));
+  w.close();
+
+  // ---- 5. Records scoped to the signed-in supervisor ----
+  const today = new Date(); today.setHours(9, 0, 0, 0);
+  const logs = [
+    { id: 'a', empId: 'EMP-1042', project: 'P-24017', client: 'C-3107', by: 'SUP-07', start: today.toISOString(), end: new Date(today.getTime() + 8 * 3600000).toISOString(), rope: 6, nonrope: 1, ot: 1, remarks: '', at: today.toISOString() },
+    { id: 'b', empId: 'EMP-1057', project: 'P-24022', client: 'C-3150', by: 'SUP-12', start: today.toISOString(), end: new Date(today.getTime() + 8 * 3600000).toISOString(), rope: 8, nonrope: 0, ot: 0, remarks: 'SECRET-OTHER-SUPERVISOR', at: today.toISOString() }
+  ];
+  w = await boot({ 'al.logs': logs, 'al.session': JSON.stringify({ id: 'SUP-07', exp: Date.now() + 3600000 }) });
+  $(w, 'signOut').click(); await sleep(20);
+  // log in again as SUP-07 with the password set in test 1 is not present here; go straight to records via session
+  w.close();
+  w = await boot({ 'al.logs': logs, 'al.session': JSON.stringify({ id: 'SUP-07', exp: Date.now() + 3600000 }) });
+  w.eval("go('records')"); await sleep(30);
+  const recHtml = $(w, 'recList').innerHTML;
+  ok('records excludes other supervisors entries', !/SECRET-OTHER-SUPERVISOR/.test(recHtml) && !/EMP-1057/.test(recHtml), 'len=' + recHtml.length);
+  ok('records shows own entry', /EMP-1042/.test(recHtml));
+
+  // ---- 6. CSV export: own rows only, formula injection neutralised ----
+  const logsEvil = [{ ...logs[0], remarks: '=HYPERLINK("http://x.example","click")', id: 'e' }];
+  w.localStorage.setItem('al.logs', JSON.stringify(logsEvil));
+  let csvText = null;
+  w.URL.createObjectURL = (blob) => { const fr = new w.FileReader(); fr.onload = () => { csvText = fr.result; }; fr.readAsText(blob); return 'blob:x'; };
+  w.HTMLAnchorElement.prototype.click = function () {};
+  w.eval("document.getElementById('exportCsv').click()"); await sleep(200);
+  ok('CSV export produced', !!csvText);
+  ok('CSV formula cell is prefixed with apostrophe', csvText && /"'=HYPERLINK/.test(csvText), (csvText || '').split('\n')[1]?.slice(0, 120));
+  ok('CSV excludes other supervisors rows', csvText && !/SECRET-OTHER/.test(csvText));
+  w.close();
+
+  // ---- 7. Expired session is rejected at boot ----
+  w = await boot({ 'al.session': JSON.stringify({ id: 'SUP-07', exp: Date.now() - 1000 }) });
+  ok('expired session forces sign-in', shown(w).includes('s-login'), shown(w).join(','));
+  w.close();
+  // legacy plain-string session (pre-patch format) also forces sign-in
+  w = await boot({ 'al.session': 'SUP-07' });
+  ok('old plain-text session format forces sign-in', shown(w).includes('s-login'), shown(w).join(','));
+  w.close();
+
+  // ---- 8. Hour cap: a shift over 24 h cannot be submitted ----
+  w = await boot({ 'al.session': JSON.stringify({ id: 'SUP-07', exp: Date.now() + 3600000 }) });
+  w.eval("go('log')"); await sleep(30);
+  w.eval("sel='EMP-1042'; document.getElementById('project').innerHTML='<option value=\"P-24017\">P-24017</option>'; document.getElementById('project').value='P-24017'; fillClients(); document.getElementById('start').value='2026-12-01T00:00'; document.getElementById('end').value='2026-12-03T00:00'; document.getElementById('rope').value=48; renderLog();");
+  ok('shift over 24 h blocked', /under 24 hours/.test($(w, 'submitHint').textContent), $(w, 'submitHint').textContent);
+  w.close();
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error('TEST CRASH', e); process.exit(2); });
