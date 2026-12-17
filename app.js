@@ -71,7 +71,7 @@ let me = null; // supervisor id
 let mode = 'signin';
 let sel = null; // selected employee id
 let lastLog = null, lastUpd = null;
-let upd = { weather: '', toolbox: '', incident: '' };
+let upd = { shift: '' };
 let groupBy = 'emp';
 
 // seed sample entries on first run so lists aren't empty
@@ -83,7 +83,7 @@ if (!localStorage.getItem(K.logs)) {
     { id: 's2', empId: 'EMP-1103', project: 'P-24031', client: 'C-3201', by: 'SUP-07', start: at(7, 0), end: at(15, 30), rope: 5, nonrope: 2, ot: 1.5, remarks: 'Stayed back to de-rig at Jetty B after wind stop.', at: at(15, 40), sample: true }
   ]);
   const y = new Date(d); y.setDate(y.getDate() - 1); y.setHours(17, 40);
-  save(K.upd, [{ id: 'u1', by: 'SUP-12', project: 'P-24017', at: y.toISOString(), weather: 'Windy', rope: 6, support: 3, done: 'Shell thickness readings on T-2 rows 1 to 6. Rigged 2 new drops on east side.', plan: 'Continue readings rows 7 to 12.', toolbox: 'Yes', incident: 'No', incidentText: '', issues: '', photos: 0, sample: true }]);
+  save(K.upd, [{ v: 2, id: 'u1', by: 'SUP-12', at: y.toISOString(), date: dayKey(y), shift: 'Day', site: 'Al Bahr Towers, Abu Dhabi', job: 'B1 AS 2072', planned: 'LS', days: 9, reach: '04:45', drop: '07:00', leave: '14:50', l3: 1, l2: 6, l1: 2, crew: 9, mandays: 90, progress: 'Tawazun car park ramp mesh wash down 80% completed.', remarks: 'Good housekeeping at the work area.', photos: 0, sample: true }]);
 }
 
 // ---------- navigation ----------
@@ -108,7 +108,8 @@ function go(name) {
   const scr = $('s-' + name), sk = SKELETONS[name];
   scr.classList.add('loading'); scr.setAttribute('aria-busy', 'true');
   Object.keys(sk).forEach((id) => { $(id).innerHTML = sk[id](); });
-  if (name === 'log') { renderLog(); $('todayLogs').innerHTML = sk.todayLogs(); } // form is usable at once; only the list waits
+  if (name === 'update' && !updTouched) prefillUpd(); // fields fill at once; only the list waits
+  if (name === 'log' || name === 'update') { RENDER[name](); Object.keys(sk).forEach((id) => { $(id).innerHTML = sk[id](); }); } // form is usable at once; only the list waits
   setTimeout(() => {
     if (token !== loadToken) return;
     RENDER[name]();
@@ -337,57 +338,123 @@ $('logForm').onsubmit = (e) => {
   go('logok');
 };
 
-// ---------- daily update ----------
-const CHIPS = { weather: ['Clear', 'Hot', 'Windy', 'Rain', 'Dust / sand'], toolbox: ['Yes', 'No'], incident: ['No', 'Yes'] };
-function chipsHtml(key) { return CHIPS[key].map((o) => '<button type="button" class="chip" data-k="' + key + '" data-v="' + esc(o) + '" aria-pressed="' + (upd[key] === o) + '">' + esc(o) + '</button>').join(''); }
-document.addEventListener('click', (e) => { const b = e.target.closest('.chip[data-k]'); if (!b) return; upd[b.dataset.k] = upd[b.dataset.k] === b.dataset.v ? '' : b.dataset.v; renderUpd(); });
+// ---------- daily update (matches the WhatsApp daily report template) ----------
+const UF = ['uDate', 'uSite', 'uJob', 'uPlanned', 'uDays', 'uReach', 'uDrop', 'uLeave', 'uL3', 'uL2', 'uL1', 'uMandays', 'uProgress', 'uRemarks'];
+const int = (v) => { const n = parseInt(v, 10); return isFinite(n) && n > 0 ? n : 0; };
+const two = (n) => String(n).padStart(2, '0');
+const dmy = (iso) => { const [y, m, d] = String(iso || '').split('-'); return d && m && y ? d + '-' + m + '-' + y : ''; };
+const daysBetween = (a, b) => Math.round((new Date(b + 'T12:00') - new Date(a + 'T12:00')) / 86400000);
+let updTouched = false, mdEdited = false, daysEdited = false;
+function crew() { return int($('uL3').value) + int($('uL2').value) + int($('uL1').value); }
+function myReports() { return load(K.upd, []).filter((u) => u.by === me && u.v === 2); }
+// Last report of mine for this job, on an earlier date than the one being written
+function prevReport(job, date, sameDayOk) {
+  const j = String(job || '').trim().toUpperCase();
+  return myReports().filter((u) => u.job.toUpperCase() === j && (sameDayOk ? u.date <= date : u.date < date)).sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at))[0];
+}
+function suggestMandays() {
+  const date = $('uDate').value, prev = prevReport($('uJob').value, date);
+  const base = prev && prev.date.slice(0, 7) === date.slice(0, 7) ? int(prev.mandays) : 0;
+  return { value: base + crew(), prev: base ? prev : null };
+}
+function updMandays() {
+  if (mdEdited) { $('mdHint').textContent = 'Typed by you.'; return; }
+  const s = suggestMandays();
+  $('uMandays').value = s.value || '';
+  $('mdHint').textContent = s.prev ? 'Filled in: ' + s.prev.mandays + ' up to ' + dmy(s.prev.date) + ' + today\'s crew of ' + crew() + '. Change it if it\'s wrong.' : 'Filled in from today\'s crew (first report this month for this job). Change it if it\'s wrong.';
+}
+function updDays() {
+  if (daysEdited) return;
+  const prev = prevReport($('uJob').value, $('uDate').value, true);
+  $('uDays').value = prev && prev.days !== '' ? int(prev.days) + daysBetween(prev.date, $('uDate').value) : '';
+}
+function prefillUpd() {
+  const today = todayKey();
+  $('uDate').value = today;
+  upd.shift = new Date().getHours() >= 15 || new Date().getHours() < 3 ? 'Night' : 'Day';
+  const last = myReports().sort((a, b) => b.at.localeCompare(a.at))[0];
+  if (last) {
+    $('uSite').value = last.site; $('uJob').value = last.job; $('uPlanned').value = last.planned;
+    updDays();
+    $('jobHint').textContent = 'Site and job filled in from your last report (' + dmy(last.date) + '). Change them if you moved site.';
+    $('jobHint').classList.remove('hide');
+  } else { $('uSite').value = SUP[me] ? SUP[me].site : ''; $('jobHint').classList.add('hide'); }
+  updMandays();
+}
 function resetUpd() {
-  upd = { weather: '', toolbox: '', incident: '' };
-  ['uRope', 'uSupport', 'uDone', 'uPlan', 'uInc', 'uIssues'].forEach((k) => $(k).value = '');
+  upd = { shift: '' }; updTouched = false; mdEdited = false; daysEdited = false;
+  UF.forEach((k) => $(k).value = '');
   $('uPhotos').value = '';
-  $('uProject').innerHTML = '<option value="">Select project</option>' + Object.keys(PRJ).map((p) => '<option value="' + p + '">' + p + ' – ' + esc(PRJ[p].name) + '</option>').join('');
+  $('jobHint').classList.add('hide');
   $('updErr').classList.add('hide');
 }
+function chipsHtml(key, opts) { return opts.map((o) => '<button type="button" class="chip" data-k="' + key + '" data-v="' + esc(o) + '" aria-pressed="' + (upd[key] === o) + '">' + esc(o) + '</button>').join(''); }
+document.addEventListener('click', (e) => { const b = e.target.closest('.chip[data-k]'); if (!b) return; upd[b.dataset.k] = b.dataset.v; updTouched = true; renderUpd(); });
+$('addHk').onclick = () => { const t = 'Good housekeeping at the work area.'; const r = $('uRemarks'); if (!r.value.includes(t)) r.value = (r.value.trim() ? r.value.trim() + '\n' : '') + t; updTouched = true; renderUpd(); };
 function updProblems() {
   const p = [];
-  if (!$('uProject').value) p.push('pick the site / project');
-  if (!$('uDone').value.trim()) p.push('describe the work done today');
-  if (!upd.toolbox) p.push('answer the toolbox talk question');
-  if (!upd.incident) p.push('answer the incident question');
-  if (upd.incident === 'Yes' && !$('uInc').value.trim()) p.push('say what happened');
+  if (!$('uDate').value) p.push('pick the date');
+  if (!upd.shift) p.push('pick day or night shift');
+  if (!$('uSite').value.trim()) p.push('enter the site');
+  if (!$('uJob').value.trim()) p.push('enter the job no');
+  if (!crew()) p.push('enter the crew (L3, L2, L1)');
+  if (!$('uProgress').value.trim()) p.push('write today\'s progress');
   return p;
 }
 function renderUpd() {
   $('uToday').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
   $('uBy').textContent = 'Sent by ' + supLabel(me);
-  ['weather', 'toolbox', 'incident'].forEach((k) => $(k).innerHTML = chipsHtml(k));
-  $('incWrap').classList.toggle('hide', upd.incident !== 'Yes');
-  const mp = num($('uRope').value) + num($('uSupport').value);
-  $('mpTotal').textContent = mp ? '· ' + mp + ' total' : '';
-  const n = $('uPhotos').files.length; $('photoNote').textContent = n ? n + ' photo' + (n > 1 ? 's' : '') + ' selected. In the demo, photos are counted but not stored.' : 'In the demo, photos are counted but not stored.';
+  $('shift').innerHTML = chipsHtml('shift', ['Day', 'Night']);
+  $('crewTotal').textContent = two(crew());
+  const n = $('uPhotos').files.length; $('photoNote').textContent = (n ? n + ' photo' + (n > 1 ? 's' : '') + ' selected. ' : '') + 'In the demo, photos are counted but not stored. Attach them in WhatsApp.';
   const p = updProblems();
   $('sendUpd').disabled = p.length > 0;
-  $('updHint').textContent = p.length ? 'To send: ' + p.join(', ') + '.' : 'Ready to send under your name.';
-  const ups = load(K.upd, []).slice().reverse().slice(0, 5);
-  $('recentUpd').innerHTML = ups.length ? ups.map((u) => '<div class="entry"><div class="grow"><strong>' + esc(u.project) + '</strong> <span class="hint">' + esc(fmtDay(new Date(u.at))) + ' ' + fmtT(new Date(u.at)) + '</span><span class="meta">' + esc(SUP[u.by] ? supLabel(u.by) : u.by) + ' · ' + (num(u.rope) + num(u.support)) + ' on site' + (u.weather ? ' · ' + esc(u.weather) : '') + (u.sample ? ' · sample' : '') + '</span><span class="meta" style="color:var(--ink)">' + esc(u.done) + '</span></div></div>').join('') : '<p class="empty">No updates yet.</p>';
+  $('updHint').textContent = p.length ? 'To save: ' + p.join(', ') + '.' : 'Ready. Saved under your name.';
+  const ups = load(K.upd, []).filter((u) => u.v === 2).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 5);
+  $('recentUpd').innerHTML = ups.length ? ups.map((u) => '<div class="entry"><div class="grow"><strong>' + esc(u.site) + '</strong> <span class="hint">' + esc(dmy(u.date)) + ' · ' + esc(u.shift) + '</span><span class="meta">Job ' + esc(u.job) + ' · crew ' + two(u.crew) + ' · ' + esc(SUP[u.by] ? supLabel(u.by) : u.by) + (u.sample ? ' · sample' : '') + '</span><span class="meta" style="color:var(--ink)">' + esc(u.progress) + '</span></div></div>').join('') : '<p class="empty">No reports yet.</p>';
 }
-['uRope', 'uSupport', 'uDone', 'uInc', 'uPhotos'].forEach((k) => $(k).addEventListener(k === 'uPhotos' ? 'change' : 'input', renderUpd));
-$('uProject').onchange = renderUpd;
+$('updForm').addEventListener('input', (e) => {
+  updTouched = true;
+  if (e.target.id === 'uMandays') mdEdited = $('uMandays').value !== '';
+  if (e.target.id === 'uDays') daysEdited = $('uDays').value !== '';
+  if (['uJob', 'uDate'].includes(e.target.id)) updDays();
+  if (['uL3', 'uL2', 'uL1', 'uJob', 'uDate'].includes(e.target.id)) updMandays();
+  renderUpd();
+});
+$('uPhotos').addEventListener('change', renderUpd);
 function waText(u) {
-  const d = new Date(u.at);
-  const head = ['*Daily site update*', 'Date: ' + d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + fmtT(d), 'Supervisor: ' + supLabel(u.by), 'Project: ' + u.project + ' – ' + PRJ[u.project].name, u.weather && 'Weather: ' + u.weather, 'Manpower: ' + num(u.rope) + ' rope, ' + num(u.support) + ' support (' + (num(u.rope) + num(u.support)) + ' total)'].filter(Boolean).join('\n');
-  const parts = [head, '*Work done today*\n' + u.done, u.plan && '*Plan for tomorrow*\n' + u.plan, '*Safety*\nToolbox talk: ' + u.toolbox + '\nIncident / near miss: ' + u.incident + (u.incidentText ? ' – ' + u.incidentText : ''), u.issues && '*Issues / materials*\n' + u.issues, u.photos && 'Photos: ' + u.photos + ' (attach separately)'];
-  return parts.filter(Boolean).join('\n\n');
+  const L = [
+    'Date: ' + dmy(u.date) + ' (' + u.shift + ' shift).',
+    'Site: ' + u.site,
+    'Job no: ' + u.job + '.',
+    u.planned && 'Planned job duration: ' + u.planned + '.',
+    u.days !== '' && 'Current duration: ' + u.days + ' days.',
+    u.reach && 'Reaching time at site: ' + u.reach,
+    u.drop && 'First drop started: ' + u.drop,
+    u.leave && 'Leaving time from site: ' + u.leave,
+    'Man power breakdowns',
+    ' L3 - ' + two(u.l3),
+    ' L2 - ' + two(u.l2),
+    ' L1 - ' + two(u.l1),
+    'Total Crew- ' + two(u.crew),
+    u.mandays !== '' && 'Total mandays: ' + u.mandays + ' for this month.',
+    'Today\'s progress report :- ',
+    u.progress.split('\n').map((x) => '  ' + x.trim()).join('\n'),
+    u.remarks,
+    u.photos && '(' + u.photos + ' photo' + (u.photos > 1 ? 's' : '') + ' to follow)'
+  ];
+  return L.filter(Boolean).join('\n');
 }
 $('updForm').onsubmit = (e) => {
   e.preventDefault();
   const p = updProblems();
   if (p.length) { $('updErr').textContent = 'Please ' + p.join(', ') + '.'; $('updErr').classList.remove('hide'); return; }
-  const u = { id: 'U' + Date.now(), by: me, project: $('uProject').value, at: new Date().toISOString(), weather: upd.weather, rope: num($('uRope').value), support: num($('uSupport').value), done: $('uDone').value.trim(), plan: $('uPlan').value.trim(), toolbox: upd.toolbox, incident: upd.incident, incidentText: upd.incident === 'Yes' ? $('uInc').value.trim() : '', issues: $('uIssues').value.trim(), photos: $('uPhotos').files.length };
+  const v = (k) => $(k).value.trim();
+  const u = { v: 2, id: 'U' + Date.now(), by: me, at: new Date().toISOString(), date: v('uDate'), shift: upd.shift, site: v('uSite'), job: v('uJob'), planned: v('uPlanned'), days: v('uDays') === '' ? '' : int(v('uDays')), reach: v('uReach'), drop: v('uDrop'), leave: v('uLeave'), l3: int(v('uL3')), l2: int(v('uL2')), l1: int(v('uL1')), crew: crew(), mandays: v('uMandays') === '' ? '' : int(v('uMandays')), progress: v('uProgress'), remarks: v('uRemarks'), photos: $('uPhotos').files.length };
   const list = load(K.upd, []); list.push(u);
   if (!save(K.upd, list)) return;
   lastUpd = u;
-  $('updOkText').textContent = u.project + ' · saved under ' + supLabel(me) + ' at ' + fmtT(new Date(u.at));
+  $('updOkText').textContent = u.site + ' · job ' + u.job + ' · saved under ' + supLabel(me) + ' at ' + fmtT(new Date(u.at));
   $('waText').textContent = waText(u);
   resetUpd();
   go('updok');

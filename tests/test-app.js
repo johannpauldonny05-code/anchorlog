@@ -135,6 +135,26 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
   ok('shift over 24 h blocked', /under 24 hours/.test($(w, 'submitHint').textContent), $(w, 'submitHint').textContent);
   w.close();
 
+  // Daily site update matches the WhatsApp report template
+  {
+    const w2 = await boot({ 'al.logs': [], 'al.session': JSON.stringify({ id: 'SUP-07', exp: Date.now() + 3600000 }) });
+    w2.eval("go('update')"); await sleep(30);
+    const set = (id, v) => { $(w2, id).value = v; $(w2, id).dispatchEvent(new w2.Event('input', { bubbles: true })); };
+    ok('update prefills today\'s date', /^\d{4}-\d{2}-\d{2}$/.test($(w2, 'uDate').value));
+    set('uDate', '2026-12-13'); w2.document.querySelector('.chip[data-k=shift][data-v=Day]').click();
+    set('uSite', 'Al Bahr towers, Abu Dhabi'); set('uJob', 'B1 AS 2072'); set('uPlanned', 'LS'); set('uDays', '10');
+    set('uReach', '04:45'); set('uDrop', '07:00'); set('uLeave', '14:50');
+    set('uL3', '1'); set('uL2', '6'); set('uL1', '2');
+    ok('total crew auto-adds', $(w2, 'crewTotal').textContent === '09');
+    set('uMandays', '99'); set('uProgress', 'Mesh wash down 100% completed.'); set('uRemarks', 'Good housekeeping at the work area.');
+    $(w2, 'updForm').dispatchEvent(new w2.Event('submit', { cancelable: true })); await sleep(30);
+    const wa = $(w2, 'waText').textContent;
+    ok('WhatsApp text follows the template', wa.startsWith('Date: 13-12-2026 (Day shift).\nSite: Al Bahr towers, Abu Dhabi\nJob no: B1 AS 2072.\nPlanned job duration: LS.\nCurrent duration: 10 days.\nReaching time at site: 04:45\nFirst drop started: 07:00\nLeaving time from site: 14:50\nMan power breakdowns\n L3 - 01\n L2 - 06\n L1 - 02\nTotal Crew- 09\nTotal mandays: 99 for this month.'), JSON.stringify(wa.slice(0, 80)));
+    w2.eval("go('home')"); w2.eval("go('update')"); await sleep(30);
+    set('uDate', '2026-12-14'); set('uL2', '5');
+    ok('next day carries site/job, advances duration and mandays', $(w2, 'uJob').value === 'B1 AS 2072' && $(w2, 'uDays').value === '11' && $(w2, 'uMandays').value === '104', [$(w2, 'uDays').value, $(w2, 'uMandays').value].join(','));
+    w2.close();
+  }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('TEST CRASH', e); process.exit(2); });

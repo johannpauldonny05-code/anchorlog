@@ -38,8 +38,9 @@ main{padding:16px}
 .step span.opt{font-weight:400;color:var(--muted);font-size:14px;margin-left:auto}
 label{display:block;font-weight:600;font-size:14px;margin:0 0 6px}
 .hint{color:var(--muted);font-size:13px}
-input[type=text],input[type=password],input[type=number],input[type=datetime-local],select,textarea{width:100%;min-height:48px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;font-size:16px}
+input[type=text],input[type=password],input[type=number],input[type=datetime-local],input[type=date],input[type=time],select,textarea{width:100%;min-height:48px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;font-size:16px}
 textarea{min-height:96px;resize:vertical}
+input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block}
 input:focus,select:focus,textarea:focus{border-color:var(--teal);outline:none;box-shadow:0 0 0 3px rgba(14,107,106,.18)}
 input[type=range]{width:100%;accent-color:var(--teal);height:32px}
 .field{margin-bottom:14px}
@@ -295,39 +296,57 @@ h3{font-size:16px;margin:4px 0 10px}
   <main>
     <form id="updForm" novalidate>
       <div class="card">
-        <div class="field"><label for="uProject">Site / project</label><select id="uProject"></select></div>
-        <div class="field"><label id="wLbl">Weather and conditions</label><div class="chips" id="weather" role="group" aria-labelledby="wLbl"></div></div>
-        <label>Manpower on site <span class="hint" id="mpTotal"></span></label>
+        <p class="step"><b>1</b>Shift and job</p>
         <div class="two">
-          <div><label for="uRope" class="hint" style="font-weight:600">Rope technicians</label><input type="number" id="uRope" inputmode="numeric" min="0" step="1" placeholder="0"></div>
-          <div><label for="uSupport" class="hint" style="font-weight:600">Support / non-rope</label><input type="number" id="uSupport" inputmode="numeric" min="0" step="1" placeholder="0"></div>
+          <div class="field"><label for="uDate">Date</label><input type="date" id="uDate"></div>
+          <div class="field"><label id="shLbl">Shift</label><div class="chips" id="shift" role="group" aria-labelledby="shLbl"></div></div>
+        </div>
+        <div class="field"><label for="uSite">Site</label><input type="text" id="uSite" maxlength="120" placeholder="e.g. Al Bahr Towers, Abu Dhabi" autocomplete="off"></div>
+        <div class="field"><label for="uJob">Job no</label><input type="text" id="uJob" maxlength="40" placeholder="e.g. B1 AS 2072" autocomplete="off" autocapitalize="characters"></div>
+        <div class="two">
+          <div class="field" style="margin:0"><label for="uPlanned">Planned job duration</label><input type="text" id="uPlanned" maxlength="40" placeholder="e.g. LS or 30 days"></div>
+          <div class="field" style="margin:0"><label for="uDays">Current duration</label><input type="number" id="uDays" inputmode="numeric" min="0" step="1" placeholder="Days"></div>
+        </div>
+        <p class="hint hide" id="jobHint" style="margin:8px 0 0"></p>
+      </div>
+      <div class="card">
+        <p class="step"><b>2</b>Times on site</p>
+        <div class="stack">
+          <div><label for="uReach" class="hint" style="font-weight:600">Reaching time at site</label><input type="time" id="uReach"></div>
+          <div><label for="uDrop" class="hint" style="font-weight:600">First drop started</label><input type="time" id="uDrop"></div>
+          <div><label for="uLeave" class="hint" style="font-weight:600">Leaving time from site</label><input type="time" id="uLeave"></div>
         </div>
       </div>
       <div class="card">
-        <div class="field"><label for="uDone">Work done today</label><textarea id="uDone" maxlength="1000" placeholder="What was completed today"></textarea></div>
-        <div class="field" style="margin:0"><label for="uPlan">Plan for tomorrow</label><textarea id="uPlan" maxlength="1000" placeholder="What the team will do next"></textarea></div>
+        <p class="step"><b>3</b>Manpower breakdown</p>
+        <div class="three">
+          <div><label for="uL3" class="hint" style="font-weight:600">L3</label><input type="number" id="uL3" inputmode="numeric" min="0" step="1" placeholder="0"></div>
+          <div><label for="uL2" class="hint" style="font-weight:600">L2</label><input type="number" id="uL2" inputmode="numeric" min="0" step="1" placeholder="0"></div>
+          <div><label for="uL1" class="hint" style="font-weight:600">L1</label><input type="number" id="uL1" inputmode="numeric" min="0" step="1" placeholder="0"></div>
+        </div>
+        <div class="dur" style="margin:12px 0"><span class="hint">Total crew</span><strong id="crewTotal">0</strong></div>
+        <div class="field" style="margin:0"><label for="uMandays">Total mandays this month</label><input type="number" id="uMandays" inputmode="numeric" min="0" step="1" placeholder="0"><p class="hint" id="mdHint" style="margin:6px 0 0"></p></div>
       </div>
       <div class="card">
-        <label style="font-size:16px">Safety</label>
-        <div class="field"><label class="hint" style="font-weight:600" id="tbLbl">Toolbox talk held today?</label><div class="chips" id="toolbox" role="group" aria-labelledby="tbLbl"></div></div>
-        <div class="field" style="margin:0"><label class="hint" style="font-weight:600" id="inLbl">Any incident or near miss?</label><div class="chips" id="incident" role="group" aria-labelledby="inLbl"></div></div>
-        <div class="field hide" id="incWrap" style="margin:12px 0 0"><label for="uInc">What happened?</label><textarea id="uInc" maxlength="1000"></textarea></div>
+        <p class="step"><b>4</b>Today's progress report</p>
+        <div class="field"><label for="uProgress" class="hint" style="font-weight:600">What was done today</label><textarea id="uProgress" maxlength="1500" placeholder="e.g. Tawazun car park ramp mesh wash down and cleaning 100% completed."></textarea></div>
+        <div class="field" style="margin:0"><label for="uRemarks" class="hint" style="font-weight:600">Housekeeping and remarks <span style="font-weight:400">(optional)</span></label><textarea id="uRemarks" maxlength="500" placeholder="e.g. Good housekeeping at the work area."></textarea>
+        <button type="button" class="chip" id="addHk" style="margin-top:8px">+ Good housekeeping at the work area</button></div>
       </div>
       <div class="card">
-        <div class="field"><label for="uIssues">Issues, delays or materials needed</label><textarea id="uIssues" maxlength="1000" placeholder="Optional"></textarea></div>
         <label for="uPhotos">Site photos <span class="hint">Optional</span></label>
         <input type="file" id="uPhotos" accept="image/*" multiple style="font-size:15px">
-        <p class="hint" id="photoNote" style="margin:6px 0 0">In the demo, photos are counted but not stored.</p>
+        <p class="hint" id="photoNote" style="margin:6px 0 0">In the demo, photos are counted but not stored. Attach them in WhatsApp.</p>
       </div>
       <div class="err hide" id="updErr"></div>
-      <button class="btn" type="submit" id="sendUpd">Send daily update</button>
+      <button class="btn" type="submit" id="sendUpd">Save and get WhatsApp message</button>
       <p class="hint" id="updHint" style="text-align:center;margin:8px 0 18px"></p>
     </form>
     <div class="card">
       <h3 style="margin-top:0">Recent site updates</h3>
       <div id="recentUpd"></div>
     </div>
-    <p class="foot">Draft layout. It will be matched to the current WhatsApp update template.</p>
+    <p class="foot">Same layout as the WhatsApp daily report. The message is ready to paste or share once you save.</p>
   </main>
 </section>
 
@@ -336,7 +355,7 @@ h3{font-size:16px;margin:4px 0 10px}
   <main>
     <div class="done">
       <div class="tick"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg></div>
-      <h2 id="t-updok">Daily update sent</h2>
+      <h2 id="t-updok">Daily report saved</h2>
       <p class="hint" style="margin:0 0 16px" id="updOkText"></p>
     </div>
     <div class="card"><label>Message for WhatsApp</label><pre id="waText" style="white-space:pre-wrap;font:14px/1.5 inherit;margin:0;font-family:inherit"></pre></div>
