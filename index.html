@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AnchorLog</title>
+<meta name="description" content="AnchorLog demo: supervisors log working hours (rope, non-rope, OT) and send daily site updates.">
+<meta name="theme-color" content="#10263F">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AnchorLog">
+<style>
+:root{--teal:#0E6B6A;--teal-d:#0A4F4E;--ink:#0F1B2D;--muted:#5B6576;--line:#CBD3DD;--navy:#10263F;--mint:#E3F1F0;--bg:#F3F5F8;--err:#B42318;--err-bg:#FDECEA;--ok-bg:#E3F1F0}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+body{min-height:100vh;min-height:100dvh;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #5FB3B1;outline-offset:2px}
+.screen{display:none;max-width:560px;margin:0 auto;padding-bottom:calc(32px + env(safe-area-inset-bottom))}
+.screen.on{display:block}
+.top{background:var(--navy);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 18px 18px}
+.top .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.back{background:none;border:0;color:#fff;display:flex;align-items:center;gap:6px;padding:10px 4px;min-height:44px;font-weight:600}
+.top h1{margin:6px 0 0;font-size:26px;line-height:1.15}
+.top .sub{color:#B9C6D6;font-size:14px;margin-top:4px}
+.pill{background:rgba(255,255,255,.12);border-radius:99px;padding:4px 10px;font-size:13px;color:#DCE5EF}
+main{padding:16px}
+.card{background:#fff;border:1px solid #E1E6EC;border-radius:14px;padding:16px;margin-bottom:14px}
+.step{display:flex;align-items:center;gap:10px;font-weight:700;margin:0 0 12px;font-size:17px}
+.step b{width:28px;height:28px;border-radius:50%;background:var(--teal);color:#fff;display:grid;place-items:center;font-size:14px;flex:none}
+.step span.opt{font-weight:400;color:var(--muted);font-size:14px;margin-left:auto}
+label{display:block;font-weight:600;font-size:14px;margin:0 0 6px}
+.hint{color:var(--muted);font-size:13px}
+input[type=text],input[type=password],input[type=number],input[type=datetime-local],select,textarea{width:100%;min-height:48px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;font-size:16px}
+textarea{min-height:96px;resize:vertical}
+input:focus,select:focus,textarea:focus{border-color:var(--teal);outline:none;box-shadow:0 0 0 3px rgba(14,107,106,.18)}
+input[type=range]{width:100%;accent-color:var(--teal);height:32px}
+.field{margin-bottom:14px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;border:0;border-radius:12px;background:var(--teal);color:#fff;font-weight:700;font-size:17px;padding:12px 16px}
+.btn:active{background:var(--teal-d)}
+.btn:disabled{background:#A9B4C0;cursor:not-allowed}
+.btn.ghost{background:#fff;color:var(--teal);border:1.5px solid var(--teal)}
+.btn.small{min-height:44px;font-size:15px;width:auto}
+.link{background:none;border:0;color:var(--teal);font-weight:600;padding:10px 0;min-height:44px}
+.err{background:var(--err-bg);color:var(--err);border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+.ok{background:var(--ok-bg);color:var(--teal-d);border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+.hide{display:none!important}
+/* login */
+.brand{background:var(--navy);color:#fff;padding:calc(40px + env(safe-area-inset-top)) 24px 34px;text-align:center}
+.brand svg{width:64px;height:64px}
+.brand h1{margin:10px 0 4px;font-size:30px;line-height:1.1}
+.brand p{margin:0;color:#B9C6D6;font-size:15px}
+.pwrow{display:flex;gap:8px}
+.pwrow input{flex:1}
+.pwrow button{flex:none;min-width:64px;border:1px solid var(--line);background:#fff;border-radius:10px;color:var(--teal);font-weight:600}
+.check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:500;font-size:15px}
+.check input{width:22px;height:22px;accent-color:var(--teal)}
+.demo{font-size:13px;color:var(--muted);text-align:center;margin-top:14px}
+/* home */
+.who{display:flex;align-items:center;gap:12px}
+.av{width:44px;height:44px;border-radius:50%;background:var(--mint);color:var(--teal-d);display:grid;place-items:center;font-weight:700;flex:none}
+.top .av{background:#1E3A5A;color:#fff}
+.signout{background:none;border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:99px;padding:8px 14px;min-height:40px;font-size:14px}
+.big{display:flex;gap:14px;align-items:flex-start;width:100%;text-align:left;background:#fff;border:1px solid #E1E6EC;border-radius:16px;padding:18px;margin-bottom:12px}
+.big .ic{width:48px;height:48px;border-radius:12px;background:var(--mint);display:grid;place-items:center;flex:none}
+.big h2{margin:0 0 4px;font-size:19px}
+.big p{margin:0;color:var(--muted);font-size:14px}
+.big .st{display:inline-block;margin-top:8px;font-size:13px;font-weight:600;color:var(--teal)}
+.glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}
+.glance div{background:var(--bg);border-radius:10px;padding:10px 4px}
+.glance strong{display:block;font-size:22px}
+.glance span{font-size:12px;color:var(--muted)}
+h3{font-size:16px;margin:4px 0 10px}
+/* log hours */
+.results{border:1px solid var(--line);border-radius:10px;margin-top:6px;overflow:hidden}
+.results button{display:flex;gap:10px;align-items:center;width:100%;background:#fff;border:0;border-bottom:1px solid #EEF1F4;padding:10px 12px;text-align:left;min-height:52px}
+.results button:last-child{border-bottom:0}
+.results small{display:block;color:var(--muted);font-size:13px}
+.emp{display:flex;gap:12px;align-items:center}
+.emp .grow{flex:1}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin-top:12px;font-size:14px}
+.kv span{display:block;color:var(--muted);font-size:12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:8px 14px;min-height:44px;font-size:15px;font-weight:500}
+.chip[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:#fff}
+.tag{display:inline-block;font-size:12px;background:var(--mint);color:var(--teal-d);border-radius:6px;padding:2px 8px;margin:6px 6px 0 0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.dur{display:flex;justify-content:space-between;align-items:baseline;margin-top:6px}
+.dur strong{font-size:22px}
+.scale{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.sum{display:flex;gap:8px;align-items:center;border-radius:10px;padding:10px 12px;font-size:14px;font-weight:600;margin-top:10px}
+.sum.good{background:var(--ok-bg);color:var(--teal-d)}
+.sum.bad{background:var(--err-bg);color:var(--err)}
+.entry{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid #EEF1F4}
+.entry:last-child{border-bottom:0}
+.entry .grow{flex:1}
+.entry .h{text-align:right;flex:none}
+.entry .h strong{display:block;font-size:18px}
+.entry small,.entry .meta{display:block;color:var(--muted);font-size:13px}
+.entry .by{font-size:12px;color:var(--teal-d);font-weight:600;margin-top:2px}
+.entry q{display:block;font-size:13px;font-style:italic;color:var(--ink);margin-top:4px}
+.empty{color:var(--muted);font-size:14px;text-align:center;padding:12px 0}
+.foot{font-size:12px;color:var(--muted);text-align:center;margin:16px 8px 0}
+/* confirm */
+.done{text-align:center;padding:28px 16px 8px}
+.done .tick{width:72px;height:72px;border-radius:50%;background:var(--mint);display:grid;place-items:center;margin:0 auto 12px}
+.done h2{margin:0 0 4px;font-size:24px}
+.sumlist{text-align:left;font-size:15px}
+.sumlist div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #EEF1F4}
+.sumlist div span:first-child{color:var(--muted);flex:none}
+.sumlist div span:last-child{text-align:right;font-weight:600}
+.stack{display:grid;gap:10px}
+/* records */
+.tabs{display:flex;gap:8px;margin-bottom:12px}
+.tabs .chip{flex:1}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:9;max-width:90vw}
+.install{background:#FFF8E6;border:1px solid #F1D79B;color:#5C4400;border-radius:12px;padding:12px 14px;font-size:14px;margin-bottom:14px}
+.install button{margin-top:8px}
+@media (prefers-reduced-motion:no-preference){.screen.on{animation:fade .18s ease-out}@keyframes fade{from{opacity:.4}}}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<section class="screen" id="s-login" aria-labelledby="t-login">
+  <div class="brand">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#0E6B6A"/><g fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="15" r="5"/><path d="M32 20v30M22 28h20M14 38c2 9 9 13 18 13s16-4 18-13"/><path d="M10 42l4-4 4 4M46 42l4-4 4 4"/></g></svg>
+    <h1 id="t-login">AnchorLog</h1>
+    <p>Hours and site reports for rope access teams</p>
+  </div>
+  <main>
+    <form class="card" id="loginForm" novalidate>
+      <h2 style="margin:0 0 4px;font-size:21px" id="loginTitle">Sign in</h2>
+      <p class="hint" style="margin:0 0 16px" id="loginIntro">Use your supervisor ID and the password you created.</p>
+      <div id="loginMsg"></div>
+      <div class="field">
+        <label for="supId">Supervisor ID</label>
+        <input type="text" id="supId" autocomplete="username" autocapitalize="characters" placeholder="e.g. SUP-07" required>
+      </div>
+      <div class="field">
+        <label for="pw" id="pwLabel">Password</label>
+        <div class="pwrow"><input type="password" id="pw" autocomplete="current-password" required><button type="button" id="showPw" aria-label="Show password">Show</button></div>
+      </div>
+      <div class="field hide" id="pw2Wrap">
+        <label for="pw2">Confirm password</label>
+        <input type="password" id="pw2" autocomplete="new-password">
+        <p class="hint" style="margin:6px 0 0">At least 8 characters. Only you will know it.</p>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+        <label class="check" style="margin:0"><input type="checkbox" id="keep" checked> Keep me signed in</label>
+        <button type="button" class="link" id="forgot">Forgot password?</button>
+      </div>
+      <button class="btn" type="submit" id="loginBtn">Sign in</button>
+      <p style="text-align:center;margin:12px 0 0;font-size:15px"><span id="switchPrompt">First time here?</span> <button type="button" class="link" id="switchMode">Create your password</button></p>
+    </form>
+    <p class="demo">Demo IDs: SUP-07, SUP-12 or SUP-15. On first use, choose "Create your password".<br>Everything is saved only on this phone. Version 0.2 (demo)</p>
+  </main>
+</section>
+
+<!-- HOME -->
+<section class="screen" id="s-home" aria-labelledby="t-home">
+  <div class="top">
+    <div class="row">
+      <div class="who"><div class="av" id="hInit">SR</div><div><div style="font-weight:700" id="t-home">Welcome</div><div class="sub" id="hSub"></div></div></div>
+      <button class="signout" id="signOut">Sign out</button>
+    </div>
+    <div class="sub" style="margin-top:14px" id="hDate"></div>
+  </div>
+  <main>
+    <div class="install hide" id="installTip"></div>
+    <h3 style="margin-top:0">What would you like to do?</h3>
+    <button class="big" data-go="log">
+      <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+      <span><h2>Log hours</h2><p>Record your team's working hours, split into rope, non-rope and OT.</p><span class="st" id="hHours"></span></span>
+    </button>
+    <button class="big" data-go="update">
+      <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14l-4-2-4 2-4-2z"/><path d="M8 9h8M8 13h5"/></svg></span>
+      <span><h2>Daily site update</h2><p>Report today's progress, manpower, safety and any issues on site.</p><span class="st" id="hUpd"></span></span>
+    </button>
+    <button class="big" data-go="records">
+      <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg></span>
+      <span><h2>Records</h2><p>Every entry saved on this phone, by employee or by project. Export as a spreadsheet file.</p></span>
+    </button>
+    <div class="card">
+      <h3 style="margin-top:0">Today at a glance</h3>
+      <div class="glance"><div><strong id="gE">0</strong><span>Hour entries</span></div><div><strong id="gH">0</strong><span>Total hours</span></div><div><strong id="gU">No</strong><span>Site update</span></div></div>
+    </div>
+    <p class="foot" id="hFoot"></p>
+  </main>
+</section>
+
+<!-- LOG HOURS -->
+<section class="screen" id="s-log" aria-labelledby="t-log">
+  <div class="top">
+    <div class="row"><button class="back" data-go="home"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Home</button><span class="pill" id="lToday"></span></div>
+    <h1 id="t-log">Log hours</h1>
+    <div class="sub" id="lBy"></div>
+  </div>
+  <main>
+    <form id="logForm" novalidate>
+      <div class="card">
+        <p class="step"><b>1</b>Employee name or ID</p>
+        <div id="empSearch">
+          <input type="text" id="q" placeholder="Start typing, e.g. Rahul or EMP-1042" autocomplete="off" aria-describedby="noMatch">
+          <div class="results hide" id="results" role="listbox" aria-label="Matching employees"></div>
+          <p class="hint hide" id="noMatch" style="margin:8px 0 0">No employee matches that name or ID.</p>
+        </div>
+        <div id="empCard" class="hide"></div>
+      </div>
+
+      <div class="card">
+        <p class="step"><b>2</b>Working time</p>
+        <div class="field"><label for="start">Start</label><input type="datetime-local" id="start" step="300"></div>
+        <div class="field"><label for="end">End</label><input type="datetime-local" id="end" step="300"></div>
+        <label for="slider">Or drag to set hours</label>
+        <input type="range" id="slider" min="0.5" max="16" step="0.5" value="10" aria-describedby="durLabel">
+        <div class="scale"><span>0.5 h</span><span>8 h</span><span>16 h</span></div>
+        <div class="dur"><span class="hint">Total time</span><strong id="durLabel">10 h</strong></div>
+        <div class="err hide" id="timeErr" style="margin-top:10px">End time must be after the start time.</div>
+        <div style="margin-top:16px">
+          <label style="display:flex;justify-content:space-between"><span>Hours breakdown</span><span class="hint" id="mustAdd"></span></label>
+          <div class="three">
+            <div><label for="rope" class="hint" style="font-weight:600">Rope</label><input type="number" id="rope" inputmode="decimal" min="0" step="0.5" placeholder="0"></div>
+            <div><label for="nonrope" class="hint" style="font-weight:600">Non-rope</label><input type="number" id="nonrope" inputmode="decimal" min="0" step="0.5" placeholder="0"></div>
+            <div><label for="ot" class="hint" style="font-weight:600">OT</label><input type="number" id="ot" inputmode="decimal" min="0" step="0.5" placeholder="0"></div>
+          </div>
+          <div class="sum bad" id="bd" role="status"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <p class="step"><b>3</b>Project number</p>
+        <select id="project" aria-label="Project number"></select>
+      </div>
+
+      <div class="card">
+        <p class="step"><b>4</b>Client number</p>
+        <select id="client" aria-label="Client number"></select>
+        <p class="hint" id="clientHint" style="margin:6px 0 0"></p>
+      </div>
+
+      <div class="card">
+        <p class="step"><b>5</b>Remarks <span class="opt">Optional</span></p>
+        <textarea id="remarks" maxlength="500" placeholder="Anything the office should know (weather stop, extra work, etc.)" aria-describedby="rc"></textarea>
+        <p class="hint" id="rc" style="text-align:right;margin:4px 0 0">0 / 500 characters</p>
+      </div>
+
+      <div class="err hide" id="logErr"></div>
+      <button class="btn" type="submit" id="submitLog">Submit hours</button>
+      <p class="hint" id="submitHint" style="text-align:center;margin:8px 0 18px"></p>
+    </form>
+
+    <div class="card">
+      <h3 style="margin-top:0;display:flex;justify-content:space-between">Today's logs <span class="hint" id="logSum"></span></h3>
+      <div id="todayLogs"></div>
+    </div>
+  </main>
+</section>
+
+<!-- LOG CONFIRM -->
+<section class="screen" id="s-logok" aria-labelledby="t-logok">
+  <main>
+    <div class="done">
+      <div class="tick"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg></div>
+      <h2 id="t-logok">Hours logged</h2>
+      <p class="hint" style="margin:0 0 16px">Saved under your name on this phone</p>
+    </div>
+    <div class="card sumlist" id="logOkList"></div>
+    <div class="stack"><button class="btn" data-go="log" data-reset="1">Log another</button><button class="btn ghost" data-go="home">Done</button></div>
+  </main>
+</section>
+
+<!-- DAILY UPDATE -->
+<section class="screen" id="s-update" aria-labelledby="t-update">
+  <div class="top">
+    <div class="row"><button class="back" data-go="home"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Home</button><span class="pill" id="uToday"></span></div>
+    <h1 id="t-update">Daily site update</h1>
+    <div class="sub" id="uBy"></div>
+  </div>
+  <main>
+    <form id="updForm" novalidate>
+      <div class="card">
+        <div class="field"><label for="uProject">Site / project</label><select id="uProject"></select></div>
+        <div class="field"><label id="wLbl">Weather and conditions</label><div class="chips" id="weather" role="group" aria-labelledby="wLbl"></div></div>
+        <label>Manpower on site <span class="hint" id="mpTotal"></span></label>
+        <div class="two">
+          <div><label for="uRope" class="hint" style="font-weight:600">Rope technicians</label><input type="number" id="uRope" inputmode="numeric" min="0" step="1" placeholder="0"></div>
+          <div><label for="uSupport" class="hint" style="font-weight:600">Support / non-rope</label><input type="number" id="uSupport" inputmode="numeric" min="0" step="1" placeholder="0"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="field"><label for="uDone">Work done today</label><textarea id="uDone" maxlength="1000" placeholder="What was completed today"></textarea></div>
+        <div class="field" style="margin:0"><label for="uPlan">Plan for tomorrow</label><textarea id="uPlan" maxlength="1000" placeholder="What the team will do next"></textarea></div>
+      </div>
+      <div class="card">
+        <label style="font-size:16px">Safety</label>
+        <div class="field"><label class="hint" style="font-weight:600" id="tbLbl">Toolbox talk held today?</label><div class="chips" id="toolbox" role="group" aria-labelledby="tbLbl"></div></div>
+        <div class="field" style="margin:0"><label class="hint" style="font-weight:600" id="inLbl">Any incident or near miss?</label><div class="chips" id="incident" role="group" aria-labelledby="inLbl"></div></div>
+        <div class="field hide" id="incWrap" style="margin:12px 0 0"><label for="uInc">What happened?</label><textarea id="uInc" maxlength="1000"></textarea></div>
+      </div>
+      <div class="card">
+        <div class="field"><label for="uIssues">Issues, delays or materials needed</label><textarea id="uIssues" maxlength="1000" placeholder="Optional"></textarea></div>
+        <label for="uPhotos">Site photos <span class="hint">Optional</span></label>
+        <input type="file" id="uPhotos" accept="image/*" multiple style="font-size:15px">
+        <p class="hint" id="photoNote" style="margin:6px 0 0">In the demo, photos are counted but not stored.</p>
+      </div>
+      <div class="err hide" id="updErr"></div>
+      <button class="btn" type="submit" id="sendUpd">Send daily update</button>
+      <p class="hint" id="updHint" style="text-align:center;margin:8px 0 18px"></p>
+    </form>
+    <div class="card">
+      <h3 style="margin-top:0">Recent site updates</h3>
+      <div id="recentUpd"></div>
+    </div>
+    <p class="foot">Draft layout. It will be matched to the current WhatsApp update template.</p>
+  </main>
+</section>
+
+<!-- UPDATE CONFIRM -->
+<section class="screen" id="s-updok" aria-labelledby="t-updok">
+  <main>
+    <div class="done">
+      <div class="tick"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg></div>
+      <h2 id="t-updok">Daily update sent</h2>
+      <p class="hint" style="margin:0 0 16px" id="updOkText"></p>
+    </div>
+    <div class="card"><label>Message for WhatsApp</label><pre id="waText" style="white-space:pre-wrap;font:14px/1.5 inherit;margin:0;font-family:inherit"></pre></div>
+    <div class="stack"><button class="btn" id="shareWa">Share to WhatsApp</button><button class="btn ghost" id="copyWa">Copy text</button><button class="btn ghost" data-go="home">Back to home</button></div>
+  </main>
+</section>
+
+<!-- RECORDS -->
+<section class="screen" id="s-records" aria-labelledby="t-records">
+  <div class="top">
+    <div class="row"><button class="back" data-go="home"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Home</button></div>
+    <h1 id="t-records">Records</h1>
+    <div class="sub">Hour entries saved on this phone, from every supervisor who signed in here</div>
+  </div>
+  <main>
+    <div class="tabs" role="group" aria-label="Group by"><button class="chip" id="byEmp" aria-pressed="true">By employee</button><button class="chip" id="byPrj" aria-pressed="false">By project</button></div>
+    <div id="recList"></div>
+    <div class="stack" style="margin-top:6px"><button class="btn ghost" id="exportCsv">Export hours (CSV)</button><button class="btn ghost" id="clearAll" style="color:var(--err);border-color:var(--err)">Clear all demo data</button></div>
+    <div class="card hide" id="clearConfirm" style="margin-top:12px"><p style="margin:0 0 10px">Delete every hour entry, site update and password on this phone?</p><div class="two"><button class="btn small" id="clearYes" style="background:var(--err)">Delete</button><button class="btn ghost small" id="clearNo">Keep</button></div></div>
+  </main>
+</section>
+
+<div class="toast hide" id="toast" role="status"></div>
+
+<script>
+{
+// ---------- sample master data (demo) ----------
+const SUP = {
+  'SUP-07': { name: 'S. Rahman', site: 'Site A – Jetty' },
+  'SUP-12': { name: 'K. Fernandes', site: 'Site B – Tank farm' },
+  'SUP-15': { name: 'M. Al Amin', site: 'Site C – Substation' }
+};
+const EMP = [
+  { id: 'EMP-1042', name: 'Rahul Menon', role: 'Pipe Fitter', dept: 'Mechanical', shift: 'Day (06:00–14:00)', pay: 'Hourly', projects: ['P-24017', 'P-24045'] },
+  { id: 'EMP-1057', name: 'Maria Santos', role: 'Electrician', dept: 'Electrical', shift: 'Day (06:00–14:00)', pay: 'Hourly', projects: ['P-24022', 'P-24052'] },
+  { id: 'EMP-1103', name: 'Ahmed Hassan', role: 'Scaffolder', dept: 'Civil', shift: 'Day (07:00–15:30)', pay: 'Hourly', projects: ['P-24031'] },
+  { id: 'EMP-1121', name: 'John Okafor', role: 'Welder', dept: 'Mechanical', shift: 'Night (18:00–02:00)', pay: 'Hourly', projects: ['P-24017', 'P-24031', 'P-24045'] },
+  { id: 'EMP-1188', name: 'Li Wei', role: 'HSE Officer', dept: 'HSE', shift: 'Day (07:00–17:00)', pay: 'Monthly + OT', projects: ['P-24022', 'P-24045', 'P-24052'] },
+  { id: 'EMP-1215', name: 'Daniel Cruz', role: 'Rigger', dept: 'Lifting', shift: 'Day (06:00–14:00)', pay: 'Hourly', projects: ['P-24031', 'P-24052'] },
+  { id: 'EMP-1230', name: 'Priya Nair', role: 'Instrument Technician', dept: 'Instrumentation', shift: 'Day (07:00–15:30)', pay: 'Hourly', projects: ['P-24022'] }
+];
+const PRJ = {
+  'P-24017': { name: 'Tank farm upgrade – Zone A', clients: ['C-3107'] },
+  'P-24022': { name: 'Substation cabling', clients: ['C-3150', 'C-3152'] },
+  'P-24031': { name: 'Jetty refurbishment', clients: ['C-3201'] },
+  'P-24045': { name: 'Shutdown maintenance', clients: ['C-3107', 'C-3240'] },
+  'P-24052': { name: 'Fire water network', clients: ['C-3260'] }
+};
+const CLI = { 'C-3107': 'Client Alpha', 'C-3150': 'Client Bravo', 'C-3152': 'Client Bravo – East', 'C-3201': 'Client Charlie', 'C-3240': 'Client Delta', 'C-3260': 'Client Echo' };
+
+// ---------- storage ----------
+const K = { pw: 'al.passwords', logs: 'al.logs', upd: 'al.updates', sess: 'al.session' };
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Could not save on this phone (storage full or blocked).'); return false; } };
+
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+const localInput = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+const parseLocal = (s) => { if (!s) return null; const d = new Date(s); return isNaN(d) ? null : d; };
+const dayKey = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const todayKey = () => dayKey(new Date());
+const fmtH = (h) => (Math.round(h * 100) / 100) + ' h';
+const fmtT = (d) => pad(d.getHours()) + ':' + pad(d.getMinutes());
+const fmtDay = (d) => dayKey(d) === todayKey() ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+const initials = (n) => n.replace(/[^A-Za-z ]/g, ' ').trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+const num = (v) => { const n = parseFloat(v); return isFinite(n) && n > 0 ? n : 0; };
+const supLabel = (id) => SUP[id].name + ' (' + id + ')';
+const emp = (id) => EMP.find((e) => e.id === id);
+let tt;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.remove('hide'); clearTimeout(tt); tt = setTimeout(() => t.classList.add('hide'), 2600); }
+async function hash(pw, id) {
+  const txt = 'anchorlog|' + id + '|' + pw;
+  if (window.crypto && crypto.subtle) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  let h = 0; for (const c of txt) h = (h * 31 + c.charCodeAt(0)) | 0; return 'x' + h;
+}
+
+// ---------- state ----------
+let me = null; // supervisor id
+let mode = 'signin';
+let sel = null; // selected employee id
+let lastLog = null, lastUpd = null;
+let upd = { weather: '', toolbox: '', incident: '' };
+let groupBy = 'emp';
+
+// seed sample entries on first run so lists aren't empty
+if (!localStorage.getItem(K.logs)) {
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  const at = (h, m) => { const x = new Date(d); x.setHours(h, m); return x.toISOString(); };
+  save(K.logs, [
+    { id: 's1', empId: 'EMP-1057', project: 'P-24022', client: 'C-3150', by: 'SUP-07', start: at(6, 0), end: at(14, 0), rope: 6, nonrope: 2, ot: 0, remarks: '', at: at(14, 10), sample: true },
+    { id: 's2', empId: 'EMP-1103', project: 'P-24031', client: 'C-3201', by: 'SUP-07', start: at(7, 0), end: at(15, 30), rope: 5, nonrope: 2, ot: 1.5, remarks: 'Stayed back to de-rig at Jetty B after wind stop.', at: at(15, 40), sample: true }
+  ]);
+  const y = new Date(d); y.setDate(y.getDate() - 1); y.setHours(17, 40);
+  save(K.upd, [{ id: 'u1', by: 'SUP-12', project: 'P-24017', at: y.toISOString(), weather: 'Windy', rope: 6, support: 3, done: 'Shell thickness readings on T-2 rows 1 to 6. Rigged 2 new drops on east side.', plan: 'Continue readings rows 7 to 12.', toolbox: 'Yes', incident: 'No', incidentText: '', issues: '', photos: 0, sample: true }]);
+}
+
+// ---------- navigation ----------
+function go(name) {
+  document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
+  window.scrollTo(0, 0);
+  if (name === 'home') renderHome();
+  if (name === 'log') renderLog();
+  if (name === 'update') renderUpd();
+  if (name === 'records') renderRecords();
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-go]'); if (!b) return;
+  if (b.dataset.reset) resetLog();
+  go(b.dataset.go);
+});
+
+// ---------- login ----------
+function setMode(m) {
+  mode = m;
+  const c = m === 'create';
+  $('loginTitle').textContent = c ? 'Create your password' : 'Sign in';
+  $('loginIntro').textContent = c ? 'First time on this phone? Enter your supervisor ID and choose a password.' : 'Use your supervisor ID and the password you created.';
+  $('pwLabel').textContent = c ? 'New password' : 'Password';
+  $('pw').autocomplete = c ? 'new-password' : 'current-password';
+  $('pw2Wrap').classList.toggle('hide', !c);
+  $('loginBtn').textContent = c ? 'Create password and sign in' : 'Sign in';
+  $('switchPrompt').textContent = c ? 'Already have a password?' : 'First time here?';
+  $('switchMode').textContent = c ? 'Sign in' : 'Create your password';
+  $('forgot').classList.toggle('hide', c);
+  msg('');
+}
+function msg(t, ok) { $('loginMsg').innerHTML = t ? '<div class="' + (ok ? 'ok' : 'err') + '">' + esc(t) + '</div>' : ''; }
+$('switchMode').onclick = () => setMode(mode === 'create' ? 'signin' : 'create');
+$('showPw').onclick = () => { const p = $('pw'), show = p.type === 'password'; p.type = show ? 'text' : 'password'; $('pw2').type = p.type; $('showPw').textContent = show ? 'Hide' : 'Show'; };
+$('forgot').onclick = () => {
+  const id = $('supId').value.trim().toUpperCase();
+  if (!SUP[id]) { msg('Type your supervisor ID first, then tap Forgot password.'); return; }
+  const pws = load(K.pw, {}); delete pws[id]; save(K.pw, pws);
+  setMode('create'); $('supId').value = id;
+  msg('Demo reset: the old password for ' + id + ' was removed from this phone. Choose a new one. In the real app the office would reset it.', true);
+};
+$('loginForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const id = $('supId').value.trim().toUpperCase().replace(/^SUP(\d)/, 'SUP-$1');
+  const pw = $('pw').value;
+  if (!SUP[id]) { msg('Supervisor ID not found. Demo IDs are SUP-07, SUP-12 and SUP-15.'); return; }
+  const pws = load(K.pw, {});
+  if (mode === 'create') {
+    if (pws[id]) { msg(id + ' already has a password on this phone. Sign in instead, or use Forgot password.'); return; }
+    if (pw.length < 8) { msg('Password must be at least 8 characters.'); return; }
+    if (pw !== $('pw2').value) { msg('The two passwords do not match.'); return; }
+    pws[id] = await hash(pw, id); save(K.pw, pws);
+  } else {
+    if (!pws[id]) { msg('No password set for ' + id + ' on this phone yet. Tap "Create your password".'); return; }
+    if (pws[id] !== await hash(pw, id)) { msg('Wrong password. Try again.'); return; }
+  }
+  me = id;
+  const keep = $('keep').checked;
+  try { (keep ? localStorage : sessionStorage).setItem(K.sess, id); (keep ? sessionStorage : localStorage).removeItem(K.sess); } catch (err) {}
+  $('pw').value = ''; $('pw2').value = '';
+  resetLog(); resetUpd();
+  go('home');
+};
+$('signOut').onclick = () => { try { localStorage.removeItem(K.sess); sessionStorage.removeItem(K.sess); } catch (e) {} me = null; setMode('signin'); go('login'); };
+
+// ---------- home ----------
+function todays(list) { return list.filter((x) => dayKey(new Date(x.at)) === todayKey()); }
+function renderHome() {
+  const s = SUP[me];
+  $('hInit').textContent = initials(s.name);
+  $('t-home').textContent = 'Welcome, ' + s.name;
+  $('hSub').textContent = me + ' · ' + s.site;
+  $('hDate').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const logs = todays(load(K.logs, [])).filter((l) => l.by === me);
+  const ups = todays(load(K.upd, [])).filter((u) => u.by === me);
+  const hrs = logs.reduce((a, l) => a + l.rope + l.nonrope + l.ot, 0);
+  $('hHours').textContent = logs.length ? logs.length + ' logged by you today' : 'Nothing logged by you today';
+  $('hUpd').textContent = ups.length ? 'Sent today at ' + fmtT(new Date(ups[ups.length - 1].at)) : 'Not sent today';
+  $('gE').textContent = logs.length; $('gH').textContent = Math.round(hrs * 10) / 10; $('gU').textContent = ups.length ? 'Sent' : 'No';
+  $('hFoot').textContent = 'Everything you submit is saved under your name, ' + supLabel(me) + '.';
+  installTip();
+}
+function installTip() {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const el = $('installTip');
+  if (standalone) { el.classList.add('hide'); return; }
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  el.innerHTML = ios ? '<strong>Add AnchorLog to your home screen:</strong> in Safari tap the Share button, then "Add to Home Screen".'
+    : '<strong>Install AnchorLog:</strong> open the browser menu (⋮) and tap "Install app" or "Add to Home screen".' + (deferred ? '<button class="btn small" id="doInstall">Install now</button>' : '');
+  el.classList.remove('hide');
+  const b = $('doInstall'); if (b) b.onclick = async () => { deferred.prompt(); await deferred.userChoice; deferred = null; installTip(); };
+}
+let deferred = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; if (me) installTip(); });
+
+// ---------- log hours ----------
+function resetLog() {
+  sel = null; $('q').value = '';
+  const s = new Date(); s.setHours(7, 0, 0, 0); const en = new Date(s); en.setHours(17, 0);
+  $('start').value = localInput(s); $('end').value = localInput(en);
+  ['rope', 'nonrope', 'ot', 'remarks'].forEach((k) => $(k).value = '');
+  $('logErr').classList.add('hide');
+  fillProjects();
+}
+function duration() { const a = parseLocal($('start').value), b = parseLocal($('end').value); return a && b ? (b - a) / 3600000 : 0; }
+function renderSearch() {
+  const q = $('q').value.trim().toLowerCase();
+  const m = q ? EMP.filter((e) => e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q)).slice(0, 5) : [];
+  $('results').innerHTML = m.map((e) => '<button type="button" role="option" data-emp="' + esc(e.id) + '"><span class="av">' + esc(initials(e.name)) + '</span><span><strong>' + esc(e.name) + '</strong><small>' + esc(e.id) + ' · ' + esc(e.role) + '</small></span></button>').join('');
+  $('results').classList.toggle('hide', !m.length);
+  $('noMatch').classList.toggle('hide', !q || m.length > 0);
+}
+$('q').oninput = renderSearch;
+$('results').onclick = (e) => { const b = e.target.closest('[data-emp]'); if (b) pickEmp(b.dataset.emp); };
+function pickEmp(id) {
+  sel = id; const e = emp(id);
+  $('q').value = e.name; $('results').classList.add('hide');
+  fillProjects();
+  if (e.projects.length === 1) { $('project').value = e.projects[0]; fillClients(); }
+  renderLog();
+}
+function renderEmp() {
+  const e = sel && emp(sel);
+  $('empSearch').classList.toggle('hide', !!e);
+  $('empCard').classList.toggle('hide', !e);
+  if (!e) return;
+  $('empCard').innerHTML = '<div class="emp"><span class="av">' + esc(initials(e.name)) + '</span><div class="grow"><strong>' + esc(e.name) + '</strong><div class="hint">' + esc(e.id) + '</div></div><button type="button" class="link" id="chgEmp">Change</button></div>' +
+    '<div class="kv"><div><span>Designation</span>' + esc(e.role) + '</div><div><span>Department</span>' + esc(e.dept) + '</div><div><span>Shift</span>' + esc(e.shift) + '</div><div><span>Pay type</span>' + esc(e.pay) + '</div></div>' +
+    '<div style="margin-top:12px"><span class="hint">Assigned projects</span><div>' + e.projects.map((p) => '<span class="tag">' + esc(p) + ' · ' + esc(PRJ[p].name) + '</span>').join('') + '</div></div>';
+  $('chgEmp').onclick = () => { sel = null; $('q').value = ''; fillProjects(); renderLog(); $('q').focus(); };
+}
+function fillProjects() {
+  const e = sel && emp(sel);
+  const ids = e ? e.projects : Object.keys(PRJ);
+  const cur = $('project').value;
+  $('project').innerHTML = '<option value="">' + (e ? 'Select project' : 'Select an employee first') + '</option>' + ids.map((p) => '<option value="' + p + '">' + p + ' – ' + esc(PRJ[p].name) + '</option>').join('');
+  $('project').disabled = !e;
+  if (ids.includes(cur)) $('project').value = cur;
+  fillClients();
+}
+function fillClients() {
+  const p = $('project').value; const ids = p ? PRJ[p].clients : [];
+  const cur = $('client').value;
+  $('client').innerHTML = '<option value="">' + (p ? 'Select client' : 'Select a project first') + '</option>' + ids.map((c) => '<option value="' + c + '">' + c + ' – ' + esc(CLI[c]) + '</option>').join('');
+  $('client').disabled = !p;
+  if (ids.length === 1) $('client').value = ids[0]; else if (ids.includes(cur)) $('client').value = cur;
+  $('clientHint').textContent = !p ? '' : ids.length === 1 ? 'Filled in: this project has one client.' : 'This project has ' + ids.length + ' clients.';
+}
+$('project').onchange = () => { fillClients(); renderLog(); };
+$('client').onchange = renderLog;
+['start', 'end'].forEach((k) => $(k).oninput = () => { const d = duration(); if (d > 0) $('slider').value = Math.min(16, Math.max(0.5, Math.round(d * 2) / 2)); renderLog(); });
+$('slider').oninput = () => { const a = parseLocal($('start').value); if (!a) return; $('end').value = localInput(new Date(a.getTime() + $('slider').value * 3600000)); renderLog(); };
+['rope', 'nonrope', 'ot'].forEach((k) => $(k).oninput = renderLog);
+$('remarks').oninput = () => { $('rc').textContent = $('remarks').value.length + ' / 500 characters'; };
+function check() {
+  const d = duration(), r = num($('rope').value), n = num($('nonrope').value), o = num($('ot').value), sum = r + n + o;
+  const problems = [];
+  if (!sel) problems.push('choose an employee');
+  if (d <= 0) problems.push('fix the working time');
+  else if (Math.abs(sum - d) > 0.001) problems.push('make the breakdown add up to ' + fmtH(d));
+  if (!$('project').value) problems.push('pick a project');
+  if (!$('client').value) problems.push('pick a client');
+  return { d, r, n, o, sum, problems };
+}
+function renderLog() {
+  $('lToday').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  $('lBy').textContent = 'Logged by ' + supLabel(me);
+  renderEmp();
+  const c = check();
+  $('timeErr').classList.toggle('hide', c.d > 0);
+  $('durLabel').textContent = c.d > 0 ? fmtH(c.d) : '–';
+  $('mustAdd').textContent = c.d > 0 ? 'Must add up to ' + fmtH(c.d) : '';
+  const good = c.d > 0 && Math.abs(c.sum - c.d) < 0.001;
+  const bd = $('bd'); bd.className = 'sum ' + (good ? 'good' : 'bad');
+  bd.textContent = good ? '✓ Breakdown matches total: ' + fmtH(c.sum) : c.sum === 0 ? 'Enter rope, non-rope and OT hours (' + fmtH(0) + ' of ' + fmtH(Math.max(c.d, 0)) + ')' : (c.sum > c.d ? 'Too many hours: ' : 'Missing hours: ') + fmtH(c.sum) + ' of ' + fmtH(Math.max(c.d, 0)) + ' (' + (c.sum > c.d ? '+' : '−') + fmtH(Math.abs(c.d - c.sum)) + ')';
+  $('submitLog').disabled = c.problems.length > 0;
+  $('submitHint').textContent = c.problems.length ? 'To submit: ' + c.problems.join(', ') + '.' : 'Ready to submit under your name.';
+  renderTodayLogs();
+}
+function entryHtml(l) {
+  const e = emp(l.empId) || { name: l.empId }, s = new Date(l.start), en = new Date(l.end), tot = l.rope + l.nonrope + l.ot;
+  return '<div class="entry"><span class="av">' + esc(initials(e.name)) + '</span><div class="grow"><strong>' + esc(e.name) + '</strong><span class="meta">' + esc(l.empId) + ' · ' + esc(l.project) + ' · ' + esc(l.client) + '</span><span class="meta">Rope ' + fmtH(l.rope) + ' · Non-rope ' + fmtH(l.nonrope) + ' · OT ' + fmtH(l.ot) + '</span><div class="by">Logged by ' + esc(SUP[l.by] ? supLabel(l.by) : l.by) + (l.sample ? ' · sample' : '') + '</div>' + (l.remarks ? '<q>' + esc(l.remarks) + '</q>' : '') + '</div><div class="h"><strong>' + fmtH(tot) + '</strong><small>' + fmtDay(s) + '</small><small>' + fmtT(s) + '–' + fmtT(en) + '</small></div></div>';
+}
+function renderTodayLogs() {
+  const logs = todays(load(K.logs, [])).reverse();
+  const tot = logs.reduce((a, l) => a + l.rope + l.nonrope + l.ot, 0);
+  $('logSum').textContent = logs.length ? logs.length + ' entries · ' + fmtH(tot) : '';
+  $('todayLogs').innerHTML = logs.length ? logs.map(entryHtml).join('') : '<p class="empty">No hours logged today yet.</p>';
+}
+$('logForm').onsubmit = (e) => {
+  e.preventDefault();
+  const c = check();
+  if (c.problems.length) { $('logErr').textContent = 'Please ' + c.problems.join(', ') + '.'; $('logErr').classList.remove('hide'); return; }
+  const entry = { id: 'L' + Date.now(), empId: sel, project: $('project').value, client: $('client').value, by: me, start: parseLocal($('start').value).toISOString(), end: parseLocal($('end').value).toISOString(), rope: c.r, nonrope: c.n, ot: c.o, remarks: $('remarks').value.trim().slice(0, 500), at: new Date().toISOString() };
+  const logs = load(K.logs, []); logs.push(entry);
+  if (!save(K.logs, logs)) return;
+  lastLog = entry;
+  const e2 = emp(entry.empId), s = new Date(entry.start), en = new Date(entry.end);
+  const rows = [['Logged by', supLabel(me)], ['Employee', e2.name + ' (' + e2.id + ')'], ['Time', fmtDay(s) + ' ' + fmtT(s) + ' – ' + fmtDay(en) + ' ' + fmtT(en)], ['Hours', fmtH(c.sum)], ['Breakdown', 'Rope ' + fmtH(c.r) + ' · Non-rope ' + fmtH(c.n) + ' · OT ' + fmtH(c.o)], ['Project', entry.project + ' – ' + PRJ[entry.project].name], ['Client', entry.client + ' – ' + CLI[entry.client]]];
+  if (entry.remarks) rows.push(['Remarks', entry.remarks]);
+  $('logOkList').innerHTML = rows.map(([k, v]) => '<div><span>' + esc(k) + '</span><span>' + esc(v) + '</span></div>').join('');
+  go('logok');
+};
+
+// ---------- daily update ----------
+const CHIPS = { weather: ['Clear', 'Hot', 'Windy', 'Rain', 'Dust / sand'], toolbox: ['Yes', 'No'], incident: ['No', 'Yes'] };
+function chipsHtml(key) { return CHIPS[key].map((o) => '<button type="button" class="chip" data-k="' + key + '" data-v="' + esc(o) + '" aria-pressed="' + (upd[key] === o) + '">' + esc(o) + '</button>').join(''); }
+document.addEventListener('click', (e) => { const b = e.target.closest('.chip[data-k]'); if (!b) return; upd[b.dataset.k] = upd[b.dataset.k] === b.dataset.v ? '' : b.dataset.v; renderUpd(); });
+function resetUpd() {
+  upd = { weather: '', toolbox: '', incident: '' };
+  ['uRope', 'uSupport', 'uDone', 'uPlan', 'uInc', 'uIssues'].forEach((k) => $(k).value = '');
+  $('uPhotos').value = '';
+  $('uProject').innerHTML = '<option value="">Select project</option>' + Object.keys(PRJ).map((p) => '<option value="' + p + '">' + p + ' – ' + esc(PRJ[p].name) + '</option>').join('');
+  $('updErr').classList.add('hide');
+}
+function updProblems() {
+  const p = [];
+  if (!$('uProject').value) p.push('pick the site / project');
+  if (!$('uDone').value.trim()) p.push('describe the work done today');
+  if (!upd.toolbox) p.push('answer the toolbox talk question');
+  if (!upd.incident) p.push('answer the incident question');
+  if (upd.incident === 'Yes' && !$('uInc').value.trim()) p.push('say what happened');
+  return p;
+}
+function renderUpd() {
+  $('uToday').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  $('uBy').textContent = 'Sent by ' + supLabel(me);
+  ['weather', 'toolbox', 'incident'].forEach((k) => $(k).innerHTML = chipsHtml(k));
+  $('incWrap').classList.toggle('hide', upd.incident !== 'Yes');
+  const mp = num($('uRope').value) + num($('uSupport').value);
+  $('mpTotal').textContent = mp ? '· ' + mp + ' total' : '';
+  const n = $('uPhotos').files.length; $('photoNote').textContent = n ? n + ' photo' + (n > 1 ? 's' : '') + ' selected. In the demo, photos are counted but not stored.' : 'In the demo, photos are counted but not stored.';
+  const p = updProblems();
+  $('sendUpd').disabled = p.length > 0;
+  $('updHint').textContent = p.length ? 'To send: ' + p.join(', ') + '.' : 'Ready to send under your name.';
+  const ups = load(K.upd, []).slice().reverse().slice(0, 5);
+  $('recentUpd').innerHTML = ups.length ? ups.map((u) => '<div class="entry"><div class="grow"><strong>' + esc(u.project) + '</strong> <span class="hint">' + esc(fmtDay(new Date(u.at))) + ' ' + fmtT(new Date(u.at)) + '</span><span class="meta">' + esc(SUP[u.by] ? supLabel(u.by) : u.by) + ' · ' + (num(u.rope) + num(u.support)) + ' on site' + (u.weather ? ' · ' + esc(u.weather) : '') + (u.sample ? ' · sample' : '') + '</span><span class="meta" style="color:var(--ink)">' + esc(u.done) + '</span></div></div>').join('') : '<p class="empty">No updates yet.</p>';
+}
+['uRope', 'uSupport', 'uDone', 'uInc', 'uPhotos'].forEach((k) => $(k).addEventListener(k === 'uPhotos' ? 'change' : 'input', renderUpd));
+$('uProject').onchange = renderUpd;
+function waText(u) {
+  const d = new Date(u.at);
+  const head = ['*Daily site update*', 'Date: ' + d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) + ' ' + fmtT(d), 'Supervisor: ' + supLabel(u.by), 'Project: ' + u.project + ' – ' + PRJ[u.project].name, u.weather && 'Weather: ' + u.weather, 'Manpower: ' + num(u.rope) + ' rope, ' + num(u.support) + ' support (' + (num(u.rope) + num(u.support)) + ' total)'].filter(Boolean).join('\n');
+  const parts = [head, '*Work done today*\n' + u.done, u.plan && '*Plan for tomorrow*\n' + u.plan, '*Safety*\nToolbox talk: ' + u.toolbox + '\nIncident / near miss: ' + u.incident + (u.incidentText ? ' – ' + u.incidentText : ''), u.issues && '*Issues / materials*\n' + u.issues, u.photos && 'Photos: ' + u.photos + ' (attach separately)'];
+  return parts.filter(Boolean).join('\n\n');
+}
+$('updForm').onsubmit = (e) => {
+  e.preventDefault();
+  const p = updProblems();
+  if (p.length) { $('updErr').textContent = 'Please ' + p.join(', ') + '.'; $('updErr').classList.remove('hide'); return; }
+  const u = { id: 'U' + Date.now(), by: me, project: $('uProject').value, at: new Date().toISOString(), weather: upd.weather, rope: num($('uRope').value), support: num($('uSupport').value), done: $('uDone').value.trim(), plan: $('uPlan').value.trim(), toolbox: upd.toolbox, incident: upd.incident, incidentText: upd.incident === 'Yes' ? $('uInc').value.trim() : '', issues: $('uIssues').value.trim(), photos: $('uPhotos').files.length };
+  const list = load(K.upd, []); list.push(u);
+  if (!save(K.upd, list)) return;
+  lastUpd = u;
+  $('updOkText').textContent = u.project + ' · saved under ' + supLabel(me) + ' at ' + fmtT(new Date(u.at));
+  $('waText').textContent = waText(u);
+  resetUpd();
+  go('updok');
+};
+$('copyWa').onclick = async () => { try { await navigator.clipboard.writeText($('waText').textContent); toast('Copied. Paste it into WhatsApp.'); } catch (e) { toast('Could not copy. Press and hold the text to copy it.'); } };
+$('shareWa').onclick = async () => {
+  const text = $('waText').textContent;
+  if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+};
+
+// ---------- records ----------
+function renderRecords() {
+  $('byEmp').setAttribute('aria-pressed', groupBy === 'emp'); $('byPrj').setAttribute('aria-pressed', groupBy === 'prj');
+  const logs = load(K.logs, []).slice().sort((a, b) => b.start.localeCompare(a.start));
+  if (!logs.length) { $('recList').innerHTML = '<div class="card"><p class="empty">No hour entries yet.</p></div>'; return; }
+  const groups = {};
+  logs.forEach((l) => { const k = groupBy === 'emp' ? l.empId : l.project; (groups[k] = groups[k] || []).push(l); });
+  $('recList').innerHTML = Object.keys(groups).sort().map((k) => {
+    const g = groups[k], t = (f) => g.reduce((a, l) => a + l[f], 0);
+    const title = groupBy === 'emp' ? (emp(k) ? emp(k).name + ' · ' + k : k) : k + ' · ' + (PRJ[k] ? PRJ[k].name : '');
+    return '<div class="card"><h3 style="margin:0 0 2px">' + esc(title) + '</h3><p class="hint" style="margin:0 0 6px">' + g.length + ' entries · ' + fmtH(t('rope') + t('nonrope') + t('ot')) + ' (rope ' + fmtH(t('rope')) + ', non-rope ' + fmtH(t('nonrope')) + ', OT ' + fmtH(t('ot')) + ')</p>' + g.map(entryHtml).join('') + '</div>';
+  }).join('');
+}
+$('byEmp').onclick = () => { groupBy = 'emp'; renderRecords(); };
+$('byPrj').onclick = () => { groupBy = 'prj'; renderRecords(); };
+$('exportCsv').onclick = () => {
+  const logs = load(K.logs, []);
+  const q = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const head = ['Employee ID', 'Employee name', 'Project', 'Client', 'Start', 'End', 'Total hours', 'Rope hours', 'Non-rope hours', 'OT hours', 'Remarks', 'Logged by', 'Logged at'];
+  const rows = logs.map((l) => { const s = new Date(l.start), e = new Date(l.end); return [l.empId, emp(l.empId) ? emp(l.empId).name : '', l.project, l.client, dayKey(s) + ' ' + fmtT(s), dayKey(e) + ' ' + fmtT(e), l.rope + l.nonrope + l.ot, l.rope, l.nonrope, l.ot, l.remarks, SUP[l.by] ? supLabel(l.by) : l.by, l.at]; });
+  const csv = '\ufeff' + [head, ...rows].map((r) => r.map(q).join(',')).join('\r\n');
+  const file = new File([csv], 'anchorlog-hours-' + todayKey() + '.csv', { type: 'text/csv' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: 'AnchorLog hours' }).catch(() => {}); return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+};
+$('clearAll').onclick = () => $('clearConfirm').classList.remove('hide');
+$('clearNo').onclick = () => $('clearConfirm').classList.add('hide');
+$('clearYes').onclick = () => { Object.values(K).forEach((k) => { try { localStorage.removeItem(k); sessionStorage.removeItem(k); } catch (e) {} }); location.reload(); };
+
+// ---------- boot ----------
+setMode('signin');
+resetLog(); resetUpd();
+let saved = null; try { saved = localStorage.getItem(K.sess) || sessionStorage.getItem(K.sess); } catch (e) {}
+if (saved && SUP[saved]) { me = saved; go('home'); } else go('login');
+
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>
