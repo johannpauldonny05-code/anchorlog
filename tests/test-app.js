@@ -191,7 +191,7 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
     ok('next day carries site/job, advances duration and mandays', $(w2, 'uJob').value === 'B1 AS 2072' && $(w2, 'uDays').value === '11' && $(w2, 'uMandays').value === '104', [$(w2, 'uDays').value, $(w2, 'uMandays').value].join(','));
     w2.close();
   }
-  // Bulk attendance: one project, many employees, submitted together
+  // Bulk log: one project, many employees, submitted together
   {
     const day = (h) => { const d = new Date(); d.setHours(h, 0, 0, 0); return d.toISOString(); };
     const prior = { id: 'p', empId: 'EMP-1215', project: 'P-24052', client: 'C-3260', by: 'SUP-07', start: day(6), end: day(14), rope: 8, nonrope: 0, ot: 0, remarks: '', at: day(14) };
@@ -200,7 +200,9 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
     const set = (el, v, type = 'input') => { el.value = v; el.dispatchEvent(new w3.Event(type, { bubbles: true })); };
     const submit = () => $(w3, 'bulkForm').dispatchEvent(new w3.Event('submit', { cancelable: true }));
     const q = (s) => w3.document.querySelector('#bList ' + s);
-    w3.eval("go('bulk')"); await sleep(500);
+    ok('Bulk log sits inside the Log hours panel', !!w3.document.querySelector('.bigwrap [data-go="log"]') && /Bulk log/.test(w3.document.querySelector('.bigwrap [data-go="bulk"]').textContent) && w3.document.querySelectorAll('#s-home [data-go="bulk"]').length === 1);
+    w3.document.querySelector('.bigwrap [data-go="bulk"]').click(); await sleep(500);
+    ok('Bulk log opens from it', shown(w3).join() === 's-bulk' && $(w3, 't-bulk').textContent === 'Bulk log');
     set($(w3, 'bProject'), 'P-24031', 'change');
     ok('bulk lists only the project crew', [...w3.document.querySelectorAll('#bList [data-row]')].map((r) => r.dataset.row).join() === 'EMP-1103,EMP-1121,EMP-1215');
     ok('bulk single client filled in', $(w3, 'bClient').value === 'C-3201');

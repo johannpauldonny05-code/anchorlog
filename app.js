@@ -382,7 +382,7 @@ $('logForm').onsubmit = (e) => {
   go('logok');
 };
 
-// ---------- bulk attendance (one project, many employees) ----------
+// ---------- bulk log (one project, many employees) ----------
 // bulk.picked: ticked employee ids. bulk.own: id -> that person's own times and hours, when they differ from the group.
 let bulk = { picked: new Set(), own: {} };
 const NO_HOURS = Object.fromEntries([...CATS.map((c) => c.k), 'ot'].map((k) => [k, '']));
