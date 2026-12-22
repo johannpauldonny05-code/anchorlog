@@ -66,6 +66,41 @@ function newRecord(pw) {
   return pbkdf2(pw, salt, PBKDF_ITER).then((h) => ({ v: 2, salt, iter: PBKDF_ITER, hash: h }));
 }
 
+// ---------- IRATA hour categories ----------
+// Same five areas, in the same order, as the IRATA work and safety statistics workbook.
+// Entries with v: 2 store hours under these keys. They add up to the shift length, and ot is
+// the part of that total paid as overtime (not extra hours on top).
+// Older entries stored rope + nonrope + ot, with no onshore/offshore, so they stay uncategorised.
+const CATS = [
+  { k: 'onRope', label: 'Onshore on rope', csv: 'Onshore On Ropes' },
+  { k: 'onOther', label: 'Onshore other', csv: 'Onshore Other' },
+  { k: 'offRope', label: 'Offshore on rope', csv: 'Offshore On Ropes' },
+  { k: 'offOther', label: 'Offshore other', csv: 'Offshore Other' },
+  { k: 'training', label: 'Training', csv: 'Training' }
+];
+const sumCats = (x) => CATS.reduce((a, c) => a + (x[c.k] || 0), 0);
+const entryHours = (l) => l.v === 2 ? sumCats(l) : l.rope + l.nonrope + l.ot;
+function breakdownText(l) {
+  if (l.v !== 2) return 'Rope ' + fmtH(l.rope) + ' · Non-rope ' + fmtH(l.nonrope) + ' · OT ' + fmtH(l.ot);
+  return CATS.filter((c) => l[c.k] > 0).map((c) => c.label + ' ' + fmtH(l[c.k])).join(' · ') + (l.ot > 0 ? ' · includes OT ' + fmtH(l.ot) : '');
+}
+// What still needs fixing before a split can be submitted; empty when it is valid.
+function splitProblems(total, split, ot) {
+  const p = [];
+  if (Math.abs(sumCats(split) - total) > 0.001) p.push('make the five categories add up to ' + fmtH(total));
+  if (ot > total + 0.001) p.push('keep OT within the total of ' + fmtH(total));
+  return p;
+}
+function categoryTotals(logs) {
+  const t = { ot: 0, old: 0, total: 0 };
+  CATS.forEach((c) => { t[c.k] = 0; });
+  logs.forEach((l) => {
+    t.total += entryHours(l); t.ot += l.ot || 0;
+    if (l.v === 2) CATS.forEach((c) => { t[c.k] += l[c.k] || 0; }); else t.old += entryHours(l);
+  });
+  return t;
+}
+
 // ---------- state ----------
 let me = null; // supervisor id
 let mode = 'signin';
@@ -73,14 +108,15 @@ let sel = null; // selected employee id
 let lastLog = null, lastUpd = null;
 let upd = { shift: '' };
 let groupBy = 'emp';
+let quarter = ''; // quarter shown in Records, e.g. '2026-Q3'
 
 // seed sample entries on first run so lists aren't empty
 if (!localStorage.getItem(K.logs)) {
   const d = new Date(); d.setHours(0, 0, 0, 0);
   const at = (h, m) => { const x = new Date(d); x.setHours(h, m); return x.toISOString(); };
   save(K.logs, [
-    { id: 's1', empId: 'EMP-1057', project: 'P-24022', client: 'C-3150', by: 'SUP-07', start: at(6, 0), end: at(14, 0), rope: 6, nonrope: 2, ot: 0, remarks: '', at: at(14, 10), sample: true },
-    { id: 's2', empId: 'EMP-1103', project: 'P-24031', client: 'C-3201', by: 'SUP-07', start: at(7, 0), end: at(15, 30), rope: 5, nonrope: 2, ot: 1.5, remarks: 'Stayed back to de-rig at Jetty B after wind stop.', at: at(15, 40), sample: true }
+    { v: 2, id: 's1', empId: 'EMP-1057', project: 'P-24022', client: 'C-3150', by: 'SUP-07', start: at(6, 0), end: at(14, 0), onRope: 6, onOther: 2, offRope: 0, offOther: 0, training: 0, ot: 0, remarks: '', at: at(14, 10), sample: true },
+    { v: 2, id: 's2', empId: 'EMP-1103', project: 'P-24031', client: 'C-3201', by: 'SUP-07', start: at(7, 0), end: at(15, 30), onRope: 0, onOther: 0, offRope: 6.5, offOther: 2, training: 0, ot: 1.5, remarks: 'Stayed back to de-rig at Jetty B after wind stop.', at: at(15, 40), sample: true }
   ]);
   const y = new Date(d); y.setDate(y.getDate() - 1); y.setHours(17, 40);
   save(K.upd, [{ v: 2, id: 'u1', by: 'SUP-12', at: y.toISOString(), date: dayKey(y), shift: 'Day', site: 'Al Bahr Towers, Abu Dhabi', job: 'B1 AS 2072', planned: 'LS', days: 9, reach: '04:45', drop: '07:00', leave: '14:50', l3: 1, l2: 6, l1: 2, crew: 9, mandays: 90, progress: 'Tawazun car park ramp mesh wash down 80% completed.', remarks: 'Good housekeeping at the work area.', photos: 0, sample: true }]);
@@ -200,7 +236,7 @@ function renderHome() {
   $('hDate').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const logs = todays(load(K.logs, [])).filter((l) => l.by === me);
   const ups = todays(load(K.upd, [])).filter((u) => u.by === me);
-  const hrs = logs.reduce((a, l) => a + l.rope + l.nonrope + l.ot, 0);
+  const hrs = logs.reduce((a, l) => a + entryHours(l), 0);
   $('hHours').textContent = logs.length ? logs.length + ' logged by you today' : 'Nothing logged by you today';
   $('hUpd').textContent = ups.length ? 'Sent today at ' + fmtT(new Date(ups[ups.length - 1].at)) : 'Not sent today';
   $('gE').textContent = logs.length; $('gH').textContent = Math.round(hrs * 10) / 10; $('gU').textContent = ups.length ? 'Sent' : 'No';
@@ -225,7 +261,7 @@ function resetLog() {
   sel = null; $('q').value = '';
   const s = new Date(); s.setHours(7, 0, 0, 0); const en = new Date(s); en.setHours(17, 0);
   $('start').value = localInput(s); $('end').value = localInput(en);
-  ['rope', 'nonrope', 'ot', 'remarks'].forEach((k) => $(k).value = '');
+  [...CATS.map((c) => c.k), 'ot', 'remarks'].forEach((k) => $(k).value = '');
   $('logErr').classList.add('hide');
   fillProjects();
 }
@@ -285,18 +321,20 @@ $('project').onchange = () => { fillClients(); renderLog(); };
 $('client').onchange = renderLog;
 ['start', 'end'].forEach((k) => $(k).oninput = () => { const d = duration(); if (d > 0) $('slider').value = Math.min(16, Math.max(0.5, Math.round(d * 2) / 2)); renderLog(); });
 $('slider').oninput = () => { const a = parseLocal($('start').value); if (!a) return; $('end').value = localInput(new Date(a.getTime() + $('slider').value * 3600000)); renderLog(); };
-['rope', 'nonrope', 'ot'].forEach((k) => $(k).oninput = renderLog);
+[...CATS.map((c) => c.k), 'ot'].forEach((k) => $(k).oninput = renderLog);
 $('remarks').oninput = () => { $('rc').textContent = $('remarks').value.length + ' / 500 characters'; };
 function check() {
-  const d = duration(), r = num($('rope').value), n = num($('nonrope').value), o = num($('ot').value), sum = r + n + o;
+  const d = duration(), split = {}, ot = num($('ot').value);
+  CATS.forEach((c) => { split[c.k] = num($(c.k).value); });
+  const sum = sumCats(split);
   const problems = [];
   if (!sel) problems.push('choose an employee');
   if (d <= 0) problems.push('fix the working time');
   else if (d > 24) problems.push('keep the shift under 24 hours');
-  else if (Math.abs(sum - d) > 0.001) problems.push('make the breakdown add up to ' + fmtH(d));
+  else problems.push(...splitProblems(d, split, ot));
   if (!$('project').value) problems.push('pick a project');
   if (!$('client').value) problems.push('pick a client');
-  return { d, r, n, o, sum, problems };
+  return { d, split, ot, sum, problems };
 }
 function renderLog() {
   $('lToday').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -308,18 +346,19 @@ function renderLog() {
   $('mustAdd').textContent = c.d > 0 ? 'Must add up to ' + fmtH(c.d) : '';
   const good = c.d > 0 && Math.abs(c.sum - c.d) < 0.001;
   const bd = $('bd'); bd.className = 'sum ' + (good ? 'good' : 'bad');
-  bd.textContent = good ? '✓ Breakdown matches total: ' + fmtH(c.sum) : c.sum === 0 ? 'Enter rope, non-rope and OT hours (' + fmtH(0) + ' of ' + fmtH(Math.max(c.d, 0)) + ')' : (c.sum > c.d ? 'Too many hours: ' : 'Missing hours: ') + fmtH(c.sum) + ' of ' + fmtH(Math.max(c.d, 0)) + ' (' + (c.sum > c.d ? '+' : '−') + fmtH(Math.abs(c.d - c.sum)) + ')';
+  bd.textContent = good ? '✓ Categories match total: ' + fmtH(c.sum) : c.sum === 0 ? 'Enter hours in one or more categories (' + fmtH(0) + ' of ' + fmtH(Math.max(c.d, 0)) + ')' : (c.sum > c.d ? 'Too many hours: ' : 'Missing hours: ') + fmtH(c.sum) + ' of ' + fmtH(Math.max(c.d, 0)) + ' (' + (c.sum > c.d ? '+' : '−') + fmtH(Math.abs(c.d - c.sum)) + ')';
+  $('otErr').classList.toggle('hide', !(c.d > 0 && c.ot > c.d + 0.001));
   $('submitLog').disabled = c.problems.length > 0;
   $('submitHint').textContent = c.problems.length ? 'To submit: ' + c.problems.join(', ') + '.' : 'Ready to submit under your name.';
   renderTodayLogs();
 }
 function entryHtml(l) {
-  const e = emp(l.empId) || { name: l.empId }, s = new Date(l.start), en = new Date(l.end), tot = l.rope + l.nonrope + l.ot;
-  return '<div class="entry"><span class="av">' + esc(initials(e.name)) + '</span><div class="grow"><strong>' + esc(e.name) + '</strong><span class="meta">' + esc(l.empId) + ' · ' + esc(l.project) + ' · ' + esc(l.client) + '</span><span class="meta">Rope ' + fmtH(l.rope) + ' · Non-rope ' + fmtH(l.nonrope) + ' · OT ' + fmtH(l.ot) + '</span><div class="by">Logged by ' + esc(SUP[l.by] ? supLabel(l.by) : l.by) + (l.sample ? ' · sample' : '') + '</div>' + (l.remarks ? '<q>' + esc(l.remarks) + '</q>' : '') + '</div><div class="h"><strong>' + fmtH(tot) + '</strong><small>' + fmtDay(s) + '</small><small>' + fmtT(s) + '–' + fmtT(en) + '</small></div></div>';
+  const e = emp(l.empId) || { name: l.empId }, s = new Date(l.start), en = new Date(l.end), tot = entryHours(l);
+  return '<div class="entry"><span class="av">' + esc(initials(e.name)) + '</span><div class="grow"><strong>' + esc(e.name) + '</strong><span class="meta">' + esc(l.empId) + ' · ' + esc(l.project) + ' · ' + esc(l.client) + '</span><span class="meta">' + esc(breakdownText(l)) + '</span><div class="by">Logged by ' + esc(SUP[l.by] ? supLabel(l.by) : l.by) + (l.sample ? ' · sample' : '') + '</div>' + (l.remarks ? '<q>' + esc(l.remarks) + '</q>' : '') + '</div><div class="h"><strong>' + fmtH(tot) + '</strong><small>' + fmtDay(s) + '</small><small>' + fmtT(s) + '–' + fmtT(en) + '</small></div></div>';
 }
 function renderTodayLogs() {
   const logs = todays(load(K.logs, [])).reverse();
-  const tot = logs.reduce((a, l) => a + l.rope + l.nonrope + l.ot, 0);
+  const tot = logs.reduce((a, l) => a + entryHours(l), 0);
   $('logSum').textContent = logs.length ? logs.length + ' entries · ' + fmtH(tot) : '';
   $('todayLogs').innerHTML = logs.length ? logs.map(entryHtml).join('') : '<p class="empty">No hours logged today yet.</p>';
 }
@@ -327,12 +366,12 @@ $('logForm').onsubmit = (e) => {
   e.preventDefault();
   const c = check();
   if (c.problems.length) { $('logErr').textContent = 'Please ' + c.problems.join(', ') + '.'; $('logErr').classList.remove('hide'); return; }
-  const entry = { id: 'L' + Date.now(), empId: sel, project: $('project').value, client: $('client').value, by: me, start: parseLocal($('start').value).toISOString(), end: parseLocal($('end').value).toISOString(), rope: c.r, nonrope: c.n, ot: c.o, remarks: $('remarks').value.trim().slice(0, 500), at: new Date().toISOString() };
+  const entry = { v: 2, id: 'L' + Date.now(), empId: sel, project: $('project').value, client: $('client').value, by: me, start: parseLocal($('start').value).toISOString(), end: parseLocal($('end').value).toISOString(), ...c.split, ot: c.ot, remarks: $('remarks').value.trim().slice(0, 500), at: new Date().toISOString() };
   const logs = load(K.logs, []); logs.push(entry);
   if (!save(K.logs, logs)) return;
   lastLog = entry;
   const e2 = emp(entry.empId), s = new Date(entry.start), en = new Date(entry.end);
-  const rows = [['Logged by', supLabel(me)], ['Employee', e2.name + ' (' + e2.id + ')'], ['Time', fmtDay(s) + ' ' + fmtT(s) + ' – ' + fmtDay(en) + ' ' + fmtT(en)], ['Hours', fmtH(c.sum)], ['Breakdown', 'Rope ' + fmtH(c.r) + ' · Non-rope ' + fmtH(c.n) + ' · OT ' + fmtH(c.o)], ['Project', entry.project + ' – ' + PRJ[entry.project].name], ['Client', entry.client + ' – ' + CLI[entry.client]]];
+  const rows = [['Logged by', supLabel(me)], ['Employee', e2.name + ' (' + e2.id + ')'], ['Time', fmtDay(s) + ' ' + fmtT(s) + ' – ' + fmtDay(en) + ' ' + fmtT(en)], ['Hours', fmtH(c.sum)], ['Breakdown', breakdownText(entry)], ['Project', entry.project + ' – ' + PRJ[entry.project].name], ['Client', entry.client + ' – ' + CLI[entry.client]]];
   if (entry.remarks) rows.push(['Remarks', entry.remarks]);
   $('logOkList').innerHTML = rows.map(([k, v]) => '<div><span>' + esc(k) + '</span><span>' + esc(v) + '</span></div>').join('');
   go('logok');
@@ -467,17 +506,39 @@ $('shareWa').onclick = async () => {
 };
 
 // ---------- records ----------
+const quarterOf = (iso) => { const d = new Date(iso); return d.getFullYear() + '-Q' + (Math.floor(d.getMonth() / 3) + 1); };
+const quarterLabel = (q) => q.slice(5) + ' ' + q.slice(0, 4);
+// Hours per IRATA category for one quarter, laid out like the workbook's "Areas of Operation" table.
+function renderQuarter(logs) {
+  $('irata').classList.toggle('hide', !logs.length);
+  if (!logs.length) return;
+  const qs = [...new Set(logs.map((l) => quarterOf(l.start)))].sort().reverse();
+  if (!qs.includes(quarter)) quarter = qs[0];
+  $('quarter').innerHTML = qs.map((q) => '<option value="' + q + '"' + (q === quarter ? ' selected' : '') + '>' + quarterLabel(q) + '</option>').join('');
+  const t = categoryTotals(logs.filter((l) => quarterOf(l.start) === quarter));
+  const pct = (h) => t.total ? Math.round(h / t.total * 1000) / 10 + '%' : '0%';
+  const rows = CATS.map((c) => [c.label, t[c.k]]);
+  if (t.old) rows.push(['Not categorised (older entries)', t.old]);
+  $('irataRows').innerHTML = rows.map(([k, h]) => '<div><span>' + esc(k) + '</span><span>' + fmtH(h) + ' <small class="hint">' + pct(h) + '</small></span></div>').join('') +
+    '<div><span>Total</span><span>' + fmtH(t.total) + '</span></div><div><span>Of which OT</span><span>' + fmtH(t.ot) + '</span></div>';
+}
+$('quarter').onchange = () => { quarter = $('quarter').value; renderRecords(); };
+function totalsText(logs) {
+  const t = categoryTotals(logs);
+  return CATS.filter((c) => t[c.k] > 0).map((c) => c.label + ' ' + fmtH(t[c.k])).concat(t.old ? ['Not categorised ' + fmtH(t.old)] : [], t.ot ? ['Includes OT ' + fmtH(t.ot)] : []).join(' · ');
+}
 function renderRecords() {
   $('byEmp').setAttribute('aria-pressed', groupBy === 'emp'); $('byPrj').setAttribute('aria-pressed', groupBy === 'prj');
   // Supervisors see only the entries they saved; project-wide views belong to the office server.
   const logs = load(K.logs, []).filter((l) => l.by === me).slice().sort((a, b) => b.start.localeCompare(a.start));
+  renderQuarter(logs);
   if (!logs.length) { $('recList').innerHTML = '<div class="card"><p class="empty">No hour entries yet.</p></div>'; return; }
   const groups = {};
   logs.forEach((l) => { const k = groupBy === 'emp' ? l.empId : l.project; (groups[k] = groups[k] || []).push(l); });
   $('recList').innerHTML = Object.keys(groups).sort().map((k) => {
-    const g = groups[k], t = (f) => g.reduce((a, l) => a + l[f], 0);
+    const g = groups[k];
     const title = groupBy === 'emp' ? (emp(k) ? emp(k).name + ' · ' + k : k) : k + ' · ' + (PRJ[k] ? PRJ[k].name : '');
-    return '<div class="card"><h3 style="margin:0 0 2px">' + esc(title) + '</h3><p class="hint" style="margin:0 0 6px">' + g.length + ' entries · ' + fmtH(t('rope') + t('nonrope') + t('ot')) + ' (rope ' + fmtH(t('rope')) + ', non-rope ' + fmtH(t('nonrope')) + ', OT ' + fmtH(t('ot')) + ')</p>' + g.map(entryHtml).join('') + '</div>';
+    return '<div class="card"><h3 style="margin:0 0 2px">' + esc(title) + '</h3><p class="hint" style="margin:0 0 6px">' + g.length + ' entries · ' + fmtH(categoryTotals(g).total) + '<br>' + esc(totalsText(g)) + '</p>' + g.map(entryHtml).join('') + '</div>';
   }).join('');
 }
 $('byEmp').onclick = () => { groupBy = 'emp'; renderRecords(); };
@@ -487,8 +548,9 @@ $('exportCsv').onclick = () => {
   // Neutralise spreadsheet formulas (CSV injection): a leading = + - @ or tab/CR is treated as text.
   const safe = (v) => { const s = String(v ?? ''); return /^[=+\-@\t\r]/.test(s) ? "'" + s : s; };
   const q = (v) => '"' + safe(v).replace(/"/g, '""') + '"';
-  const head = ['Employee ID', 'Employee name', 'Project', 'Client', 'Start', 'End', 'Total hours', 'Rope hours', 'Non-rope hours', 'OT hours', 'Remarks', 'Logged by', 'Logged at'];
-  const rows = logs.map((l) => { const s = new Date(l.start), e = new Date(l.end); return [l.empId, emp(l.empId) ? emp(l.empId).name : '', l.project, l.client, dayKey(s) + ' ' + fmtT(s), dayKey(e) + ' ' + fmtT(e), l.rope + l.nonrope + l.ot, l.rope, l.nonrope, l.ot, l.remarks, SUP[l.by] ? supLabel(l.by) : l.by, l.at]; });
+  const old = logs.some((l) => l.v !== 2); // extra columns only when older entries are present
+  const head = ['Employee ID', 'Employee name', 'Project', 'Client', 'Start', 'End', 'Total hours', ...CATS.map((c) => c.csv), 'OT hours (part of total)', ...(old ? ['Uncategorised rope hours', 'Uncategorised non-rope hours'] : []), 'Remarks', 'Logged by', 'Logged at'];
+  const rows = logs.map((l) => { const s = new Date(l.start), e = new Date(l.end); return [l.empId, emp(l.empId) ? emp(l.empId).name : '', l.project, l.client, dayKey(s) + ' ' + fmtT(s), dayKey(e) + ' ' + fmtT(e), entryHours(l), ...CATS.map((c) => l.v === 2 ? l[c.k] : ''), l.ot, ...(old ? (l.v === 2 ? ['', ''] : [l.rope, l.nonrope]) : []), l.remarks, SUP[l.by] ? supLabel(l.by) : l.by, l.at]; });
   const csv = '\ufeff' + [head, ...rows].map((r) => r.map(q).join(',')).join('\r\n');
   const file = new File([csv], 'anchorlog-hours-' + todayKey() + '.csv', { type: 'text/csv' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) { navigator.share({ files: [file], title: 'AnchorLog hours' }).catch(() => {}); return; }
