@@ -131,9 +131,43 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
   // ---- 8. Hour cap: a shift over 24 h cannot be submitted ----
   w = await boot({ 'al.session': JSON.stringify({ id: 'SUP-07', exp: Date.now() + 3600000 }) });
   w.eval("go('log')"); await sleep(30);
-  w.eval("sel='EMP-1042'; document.getElementById('project').innerHTML='<option value=\"P-24017\">P-24017</option>'; document.getElementById('project').value='P-24017'; fillClients(); document.getElementById('start').value='2026-12-01T00:00'; document.getElementById('end').value='2026-12-03T00:00'; document.getElementById('rope').value=48; renderLog();");
+  w.eval("sel='EMP-1042'; document.getElementById('project').innerHTML='<option value=\"P-24017\">P-24017</option>'; document.getElementById('project').value='P-24017'; fillClients(); document.getElementById('start').value='2026-12-01T00:00'; document.getElementById('end').value='2026-12-03T00:00'; document.getElementById('onRope').value=48; renderLog();");
   ok('shift over 24 h blocked', /under 24 hours/.test($(w, 'submitHint').textContent), $(w, 'submitHint').textContent);
   w.close();
+
+  // ---- 9. IRATA categories: validation, storage, totals, export ----
+  {
+    const w3 = await boot({ 'al.logs': [logs[0]], 'al.session': JSON.stringify({ id: 'SUP-07', exp: Date.now() + 3600000 }) });
+    w3.eval("go('log')"); await sleep(30);
+    const set = (id, v) => { $(w3, id).value = v; $(w3, id).dispatchEvent(new w3.Event('input', { bubbles: true })); };
+    w3.eval("pickEmp('EMP-1042')");
+    $(w3, 'project').value = 'P-24017'; $(w3, 'project').dispatchEvent(new w3.Event('change'));
+    set('start', '2026-08-03T07:00'); set('end', '2026-08-03T17:00');
+    set('onRope', '4'); set('onOther', '1'); set('offRope', '2'); set('offOther', '1'); set('training', '1');
+    ok('9 of 10 h blocked with a mismatch message', $(w3, 'submitLog').disabled && /Missing hours: 9 h of 10 h/.test($(w3, 'bd').textContent), $(w3, 'bd').textContent);
+    set('ot', '1');
+    ok('OT does not fill the missing hour', $(w3, 'submitLog').disabled);
+    set('training', '2');
+    ok('five categories adding up to the total can be submitted', !$(w3, 'submitLog').disabled, $(w3, 'submitHint').textContent);
+    set('ot', '11');
+    ok('OT above the total is blocked', $(w3, 'submitLog').disabled && !$(w3, 'otErr').classList.contains('hide'));
+    set('ot', '1');
+    $(w3, 'logForm').dispatchEvent(new w3.Event('submit', { cancelable: true })); await sleep(30);
+    const e = JSON.parse(w3.localStorage.getItem('al.logs')).pop();
+    ok('entry stores the five categories and OT', e.v === 2 && [e.onRope, e.onOther, e.offRope, e.offOther, e.training, e.ot].join() === '4,1,2,1,2,1' && !('rope' in e), JSON.stringify(e));
+    w3.eval("go('records')"); await sleep(500);
+    $(w3, 'quarter').value = '2026-Q3'; $(w3, 'quarter').dispatchEvent(new w3.Event('change'));
+    const q3 = $(w3, 'irataRows').textContent;
+    ok('quarter totals count OT once', /Onshore on rope4 h 40%/.test(q3) && /Total10 h/.test(q3) && /Of which OT1 h/.test(q3), q3);
+    const list = $(w3, 'recList').textContent;
+    ok('older entry keeps its split and is not guessed into a category', /Rope 6 h · Non-rope 1 h · OT 1 h/.test(list) && /Not categorised 8 h/.test(list) && /18 h/.test(list));
+    let csv = null;
+    w3.URL.createObjectURL = (b) => { const fr = new w3.FileReader(); fr.onload = () => { csv = fr.result; }; fr.readAsText(b); return 'blob:x'; };
+    w3.HTMLAnchorElement.prototype.click = function () {};
+    $(w3, 'exportCsv').onclick(); await sleep(200);
+    ok('CSV has the workbook\'s five columns in order', csv.includes('"Onshore On Ropes","Onshore Other","Offshore On Ropes","Offshore Other","Training","OT hours (part of total)"') && csv.includes('"10","4","1","2","1","2","1","",""') && csv.includes('"8","","","","","","1","6","1"'), csv.split('\n').pop());
+    w3.close();
+  }
 
   // Daily site update matches the WhatsApp report template
   {
