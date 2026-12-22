@@ -34,6 +34,8 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
   // ---- 1. Fresh install: create password, length rule, v2 storage ----
   let w = await boot({});
   ok('CSP meta present', /Content-Security-Policy/.test(w.document.head.innerHTML));
+  const vers = ['s-login', 's-home'].map((id) => $(w, id).querySelector('.ver')?.textContent);
+  ok('login and home show the same version', /^Version \d+\.\d+/.test(vers[0] || '') && vers[0] === vers[1], vers.join(' | '));
   ok('index.html has no inline app code', !/sample master data/.test(fs.readFileSync(path.join(dir,'index.html'),'utf8')));
   await submitLogin(w, 'SUP-07', 'short', 'short', 'create'); // mode toggled to create
   ok('password under 10 chars rejected', /at least 10/.test($(w, 'loginMsg').textContent), $(w, 'loginMsg').textContent);
