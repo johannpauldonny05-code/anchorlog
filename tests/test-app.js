@@ -189,6 +189,46 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
     ok('next day carries site/job, advances duration and mandays', $(w2, 'uJob').value === 'B1 AS 2072' && $(w2, 'uDays').value === '11' && $(w2, 'uMandays').value === '104', [$(w2, 'uDays').value, $(w2, 'uMandays').value].join(','));
     w2.close();
   }
+  // Bulk attendance: one project, many employees, submitted together
+  {
+    const day = (h) => { const d = new Date(); d.setHours(h, 0, 0, 0); return d.toISOString(); };
+    const prior = { id: 'p', empId: 'EMP-1215', project: 'P-24052', client: 'C-3260', by: 'SUP-07', start: day(6), end: day(14), rope: 8, nonrope: 0, ot: 0, remarks: '', at: day(14) };
+    const w3 = await boot({ 'al.logs': [prior], 'al.session': JSON.stringify({ id: 'SUP-07', exp: Date.now() + 3600000 }) });
+    const saved = () => JSON.parse(w3.localStorage.getItem('al.logs'));
+    const set = (el, v, type = 'input') => { el.value = v; el.dispatchEvent(new w3.Event(type, { bubbles: true })); };
+    const submit = () => $(w3, 'bulkForm').dispatchEvent(new w3.Event('submit', { cancelable: true }));
+    const q = (s) => w3.document.querySelector('#bList ' + s);
+    w3.eval("go('bulk')"); await sleep(500);
+    set($(w3, 'bProject'), 'P-24031', 'change');
+    ok('bulk lists only the project crew', [...w3.document.querySelectorAll('#bList [data-row]')].map((r) => r.dataset.row).join() === 'EMP-1103,EMP-1121,EMP-1215');
+    ok('bulk single client filled in', $(w3, 'bClient').value === 'C-3201');
+    $(w3, 'bAll').click();
+    ok('select all skips someone already logged for that time', $(w3, 'bCount').textContent === '2 of 3 selected' && !q('[data-pick="EMP-1215"]').checked, $(w3, 'bCount').textContent);
+    set(w3.document.querySelector('#bHours [data-f="onRope"]'), '7'); set(w3.document.querySelector('#bHours [data-f="offOther"]'), '2'); submit();
+    ok('bulk blocked when group breakdown does not match', saved().length === 1 && $(w3, 'submitBulk').disabled && /add up to 10 h/.test($(w3, 'bulkHint').textContent), $(w3, 'bulkHint').textContent);
+    set(w3.document.querySelector('#bHours [data-f="ot"]'), '1');
+    ok('bulk OT does not fill a missing hour', $(w3, 'submitBulk').disabled);
+    set(w3.document.querySelector('#bHours [data-f="training"]'), '1'); set($(w3, 'bRemarks'), 'Group note');
+    ok('bulk ready when breakdown matches', !$(w3, 'submitBulk').disabled && /for 2 employees/.test($(w3, 'submitBulk').textContent));
+    q('[data-pick="EMP-1215"]').click(); submit();
+    ok('bulk blocked while a ticked person overlaps an entry', saved().length === 1 && /Daniel Cruz/.test($(w3, 'bulkHint').textContent), $(w3, 'bulkHint').textContent);
+    q('[data-pick="EMP-1215"]').click();
+    q('[data-adjust="EMP-1121"]').click();
+    set(q('[data-f="end"]'), q('[data-f="end"]').value.slice(0, 11) + '12:00'); submit();
+    ok('bulk blocked when one person\'s own hours do not match', saved().length === 1 && /5 h for John Okafor/.test($(w3, 'bulkHint').textContent), $(w3, 'bulkHint').textContent);
+    set(q('[data-f="onRope"]'), '5'); set(q('[data-f="offOther"]'), ''); set(q('[data-f="training"]'), ''); set(q('[data-f="ot"]'), ''); set(q('[data-f="remarks"]'), 'Left early');
+    submit();
+    const out = saved().slice(1), a = out.find((l) => l.empId === 'EMP-1103'), b = out.find((l) => l.empId === 'EMP-1121');
+    ok('bulk saves one entry per person with unique ids', out.length === 2 && new Set(out.map((l) => l.id)).size === 2 && out.every((l) => l.by === 'SUP-07' && l.project === 'P-24031' && l.client === 'C-3201'));
+    ok('group hours and remark applied', a && a.v === 2 && [a.onRope, a.onOther, a.offRope, a.offOther, a.training, a.ot].join() === '7,0,0,2,1,1' && a.remarks === 'Group note');
+    ok('individual hours and remark kept', b && b.v === 2 && [b.onRope, b.onOther, b.offRope, b.offOther, b.training, b.ot].join() === '5,0,0,0,0,0' && b.remarks === 'Left early' && new Date(b.end) - new Date(b.start) === 5 * 3600000);
+    ok('bulk confirmation shown', shown(w3).join() === 's-bulkok' && /2 employees/.test($(w3, 't-bulkok').textContent));
+    $(w3, 'bulkRecords').click(); await sleep(500);
+    ok('bulk entries appear in records by project', /P-24031 · Jetty/.test($(w3, 'recList').innerHTML) && /EMP-1103/.test($(w3, 'recList').innerHTML));
+    w3.eval("go('bulk')"); await sleep(500);
+    ok('bulk form is cleared after submit', !$(w3, 'bProject').value && !w3.document.querySelector('#bHours [data-f="onRope"]').value && $(w3, 'submitBulk').disabled);
+    w3.close();
+  }
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('TEST CRASH', e); process.exit(2); });

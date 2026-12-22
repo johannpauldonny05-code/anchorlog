@@ -111,6 +111,22 @@ h3{font-size:16px;margin:4px 0 10px}
 .entry q{display:block;font-size:13px;font-style:italic;color:var(--ink);margin-top:4px}
 .empty{color:var(--muted);font-size:14px;text-align:center;padding:12px 0}
 .foot{font-size:12px;color:var(--muted);text-align:center;margin:16px 8px 0}
+/* bulk attendance */
+.pick{border-bottom:1px solid #EEF1F4;padding:4px 0}
+.pick:last-child{border-bottom:0}
+.pickrow{display:flex;align-items:center;gap:10px}
+.pickrow label{display:flex;align-items:center;gap:12px;flex:1;margin:0;min-height:52px;font-size:16px;font-weight:400;cursor:pointer}
+.pickrow .link{flex:none}
+.pick input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--teal)}
+.pick small{display:block;color:var(--muted);font-size:13px}
+.pick small.by{color:var(--teal-d);font-weight:600}
+.pick small.warn{color:var(--err);font-weight:600}
+.own{background:var(--bg);border-radius:10px;padding:12px;margin:4px 0 10px;display:grid;gap:10px}
+.hours label{margin:0;font-weight:600}
+.own .cat{margin:0}.hours .sum{margin-top:0}
+.tools{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+.tools .hint{margin-left:auto}
+.chip:disabled{color:#8A94A3;cursor:not-allowed}
 /* confirm */
 .done{text-align:center;padding:28px 16px 8px}
 .done .tick{width:72px;height:72px;border-radius:50%;background:var(--mint);display:grid;place-items:center;margin:0 auto 12px}
@@ -170,7 +186,7 @@ h3{font-size:16px;margin:4px 0 10px}
       <button class="btn" type="submit" id="loginBtn">Sign in</button>
       <p style="text-align:center;margin:12px 0 0;font-size:15px"><span id="switchPrompt">First time here?</span> <button type="button" class="link" id="switchMode">Create your password</button></p>
     </form>
-    <p class="demo">Demo IDs: SUP-07, SUP-12 or SUP-15. On first use, choose "Create your password".<br>Everything is saved only on this phone. Version 0.4 (demo, IRATA categories)</p>
+    <p class="demo">Demo IDs: SUP-07, SUP-12 or SUP-15. On first use, choose "Create your password".<br>Everything is saved only on this phone. Version 0.5 (demo, bulk attendance)</p>
   </main>
 </section>
 
@@ -189,6 +205,10 @@ h3{font-size:16px;margin:4px 0 10px}
     <button class="big" data-go="log">
       <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
       <span><h2>Log hours</h2><p>Record your team's working hours, split into onshore, offshore and training.</p><span class="st" id="hHours" data-sk></span></span>
+    </button>
+    <button class="big" data-go="bulk">
+      <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.6M18 14.6c2.1.8 3.5 2.8 3.5 5.4"/></svg></span>
+      <span><h2>Bulk attendance</h2><p>Pick a project, tick everyone who worked, and log their hours together.</p></span>
     </button>
     <button class="big" data-go="update">
       <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14l-4-2-4 2-4-2z"/><path d="M8 9h8M8 13h5"/></svg></span>
@@ -293,6 +313,70 @@ h3{font-size:16px;margin:4px 0 10px}
     </div>
     <div class="card sumlist" id="logOkList"></div>
     <div class="stack"><button class="btn" data-go="log" data-reset="1">Log another</button><button class="btn ghost" data-go="home">Done</button></div>
+  </main>
+</section>
+
+<!-- BULK ATTENDANCE -->
+<section class="screen" id="s-bulk" aria-labelledby="t-bulk">
+  <div class="top">
+    <div class="row"><button class="back" data-go="home"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>Home</button><span class="pill" id="bToday"></span></div>
+    <h1 id="t-bulk">Bulk attendance</h1>
+    <div class="sub" id="bBy"></div>
+  </div>
+  <main>
+    <form id="bulkForm" novalidate>
+      <div class="card">
+        <p class="step"><b>1</b>Project and client</p>
+        <div class="field"><label for="bProject">Project number</label><select id="bProject"></select></div>
+        <label for="bClient">Client number</label><select id="bClient"></select>
+        <p class="hint" id="bClientHint" style="margin:6px 0 0"></p>
+      </div>
+
+      <div class="card">
+        <p class="step"><b>2</b>Who worked</p>
+        <div class="tools hide" id="bTools"><button type="button" class="chip" id="bAll">Select all</button><button type="button" class="chip" id="bNone">Clear</button><span class="hint" id="bCount" role="status"></span></div>
+        <div id="bList"></div>
+      </div>
+
+      <div class="card">
+        <p class="step"><b>3</b>Working time for the group</p>
+        <div class="field"><label for="bStart">Start</label><input type="datetime-local" id="bStart" step="300"></div>
+        <div class="field"><label for="bEnd">End</label><input type="datetime-local" id="bEnd" step="300"></div>
+        <label for="bSlider">Or drag to set hours</label>
+        <input type="range" id="bSlider" min="0.5" max="16" step="0.5" value="10" aria-describedby="bDur">
+        <div class="scale"><span>0.5 h</span><span>8 h</span><span>16 h</span></div>
+        <div class="dur"><span class="hint">Total time each</span><strong id="bDur">10 h</strong></div>
+        <div class="err hide" id="bTimeErr" style="margin-top:10px">End time must be after the start time.</div>
+        <div style="margin-top:16px">
+          <label style="display:flex;justify-content:space-between"><span>Hours by IRATA category, each</span><span class="hint" id="bMustAdd"></span></label>
+          <div class="hours" id="bHours"></div>
+        </div>
+        <p class="hint" style="margin:10px 0 0">Someone worked different hours? Tap Adjust next to their name in step 2.</p>
+      </div>
+
+      <div class="card">
+        <p class="step"><b>4</b>Remarks <span class="opt">Optional</span></p>
+        <textarea id="bRemarks" maxlength="500" placeholder="Added to everyone selected" aria-label="Remarks for the group" aria-describedby="bRc"></textarea>
+        <p class="hint" id="bRc" style="text-align:right;margin:4px 0 0">0 / 500 characters</p>
+      </div>
+
+      <div class="err hide" id="bulkErr"></div>
+      <button class="btn" type="submit" id="submitBulk">Submit hours</button>
+      <p class="hint" id="bulkHint" style="text-align:center;margin:8px 0 18px"></p>
+    </form>
+  </main>
+</section>
+
+<!-- BULK CONFIRM -->
+<section class="screen" id="s-bulkok" aria-labelledby="t-bulkok">
+  <main>
+    <div class="done">
+      <div class="tick"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg></div>
+      <h2 id="t-bulkok">Hours logged</h2>
+      <p class="hint" style="margin:0 0 16px" id="bulkOkText"></p>
+    </div>
+    <div class="card" id="bulkOkList"></div>
+    <div class="stack"><button class="btn" data-go="bulk">Log another project</button><button class="btn ghost" id="bulkRecords">See records by project</button><button class="btn ghost" data-go="home">Done</button></div>
   </main>
 </section>
 

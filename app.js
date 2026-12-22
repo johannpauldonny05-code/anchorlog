@@ -131,10 +131,11 @@ const skCard = (n) => '<div class="card" aria-hidden="true"><span class="sk" sty
 const SKELETONS = {
   home: {},
   log: { todayLogs: () => skRows(2) },
+  bulk: {},
   update: { recentUpd: () => skRows(2) },
   records: { recList: () => skCard(2) + skCard(1) }
 };
-const RENDER = { home: () => renderHome(), log: () => renderLog(), update: () => renderUpd(), records: () => renderRecords() };
+const RENDER = { home: () => renderHome(), log: () => renderLog(), bulk: () => renderBulk(), update: () => renderUpd(), records: () => renderRecords() };
 let loadToken = 0;
 function go(name) {
   const token = ++loadToken;
@@ -145,7 +146,8 @@ function go(name) {
   scr.classList.add('loading'); scr.setAttribute('aria-busy', 'true');
   Object.keys(sk).forEach((id) => { $(id).innerHTML = sk[id](); });
   if (name === 'update' && !updTouched) prefillUpd(); // fields fill at once; only the list waits
-  if (name === 'log' || name === 'update') { RENDER[name](); Object.keys(sk).forEach((id) => { $(id).innerHTML = sk[id](); }); } // form is usable at once; only the list waits
+  if (name === 'bulk' && !$('bProject').value) resetBulk(); // untouched form: start again from today's date
+  if (name === 'log' || name === 'bulk' || name === 'update') { RENDER[name](); Object.keys(sk).forEach((id) => { $(id).innerHTML = sk[id](); }); } // form is usable at once; only the list waits
   setTimeout(() => {
     if (token !== loadToken) return;
     RENDER[name]();
@@ -221,7 +223,7 @@ $('loginForm').onsubmit = async (e) => {
   const sess = JSON.stringify({ id, exp: Date.now() + (keep ? 7 * 86400000 : 12 * 3600000) });
   try { (keep ? localStorage : sessionStorage).setItem(K.sess, sess); (keep ? sessionStorage : localStorage).removeItem(K.sess); } catch (err) {}
   $('pw').value = ''; $('pw2').value = '';
-  resetLog(); resetUpd();
+  resetLog(); resetBulk(); resetUpd();
   go('home');
 };
 $('signOut').onclick = () => { try { localStorage.removeItem(K.sess); sessionStorage.removeItem(K.sess); } catch (e) {} me = null; setMode('signin'); go('login'); };
@@ -336,6 +338,11 @@ function check() {
   if (!$('client').value) problems.push('pick a client');
   return { d, split, ot, sum, problems };
 }
+function showBreakdown(el, c) {
+  const good = c.d > 0 && Math.abs(c.sum - c.d) < 0.001;
+  el.className = 'sum ' + (good ? 'good' : 'bad');
+  el.textContent = good ? '✓ Categories match total: ' + fmtH(c.sum) : c.sum === 0 ? 'Enter hours in one or more categories (' + fmtH(0) + ' of ' + fmtH(Math.max(c.d, 0)) + ')' : (c.sum > c.d ? 'Too many hours: ' : 'Missing hours: ') + fmtH(c.sum) + ' of ' + fmtH(Math.max(c.d, 0)) + ' (' + (c.sum > c.d ? '+' : '−') + fmtH(Math.abs(c.d - c.sum)) + ')';
+}
 function renderLog() {
   $('lToday').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
   $('lBy').textContent = 'Logged by ' + supLabel(me);
@@ -344,9 +351,7 @@ function renderLog() {
   $('timeErr').classList.toggle('hide', c.d > 0);
   $('durLabel').textContent = c.d > 0 ? fmtH(c.d) : '–';
   $('mustAdd').textContent = c.d > 0 ? 'Must add up to ' + fmtH(c.d) : '';
-  const good = c.d > 0 && Math.abs(c.sum - c.d) < 0.001;
-  const bd = $('bd'); bd.className = 'sum ' + (good ? 'good' : 'bad');
-  bd.textContent = good ? '✓ Categories match total: ' + fmtH(c.sum) : c.sum === 0 ? 'Enter hours in one or more categories (' + fmtH(0) + ' of ' + fmtH(Math.max(c.d, 0)) + ')' : (c.sum > c.d ? 'Too many hours: ' : 'Missing hours: ') + fmtH(c.sum) + ' of ' + fmtH(Math.max(c.d, 0)) + ' (' + (c.sum > c.d ? '+' : '−') + fmtH(Math.abs(c.d - c.sum)) + ')';
+  showBreakdown($('bd'), c);
   $('otErr').classList.toggle('hide', !(c.d > 0 && c.ot > c.d + 0.001));
   $('submitLog').disabled = c.problems.length > 0;
   $('submitHint').textContent = c.problems.length ? 'To submit: ' + c.problems.join(', ') + '.' : 'Ready to submit under your name.';
@@ -376,6 +381,152 @@ $('logForm').onsubmit = (e) => {
   $('logOkList').innerHTML = rows.map(([k, v]) => '<div><span>' + esc(k) + '</span><span>' + esc(v) + '</span></div>').join('');
   go('logok');
 };
+
+// ---------- bulk attendance (one project, many employees) ----------
+// bulk.picked: ticked employee ids. bulk.own: id -> that person's own times and hours, when they differ from the group.
+let bulk = { picked: new Set(), own: {} };
+const NO_HOURS = Object.fromEntries([...CATS.map((c) => c.k), 'ot'].map((k) => [k, '']));
+const crewOf = (project) => EMP.filter((e) => e.projects.includes(project));
+function resetBulk() {
+  bulk = { picked: new Set(), own: {} };
+  $('bProject').innerHTML = '<option value="">Select project</option>' + Object.keys(PRJ).map((p) => '<option value="' + esc(p) + '">' + esc(p) + ' – ' + esc(PRJ[p].name) + '</option>').join('');
+  const s = new Date(); s.setHours(7, 0, 0, 0); const en = new Date(s); en.setHours(17, 0);
+  $('bStart').value = localInput(s); $('bEnd').value = localInput(en); $('bSlider').value = 10;
+  $('bHours').innerHTML = hoursHtml(NO_HOURS); $('bRemarks').value = '';
+  $('bRc').textContent = '0 / 500 characters';
+  $('bulkErr').classList.add('hide');
+  fillBulkClients(); renderBulkList();
+}
+function fillBulkClients() {
+  const p = $('bProject').value, ids = p ? PRJ[p].clients : [];
+  $('bClient').innerHTML = '<option value="">' + (p ? 'Select client' : 'Select a project first') + '</option>' + ids.map((c) => '<option value="' + esc(c) + '">' + esc(c) + ' – ' + esc(CLI[c]) + '</option>').join('');
+  $('bClient').disabled = !p;
+  if (ids.length === 1) $('bClient').value = ids[0];
+  $('bClientHint').textContent = !p ? '' : ids.length === 1 ? 'Filled in: this project has one client.' : 'This project has ' + ids.length + ' clients.';
+}
+function groupHours() {
+  const v = { start: $('bStart').value, end: $('bEnd').value, remarks: '' };
+  $('bHours').querySelectorAll('[data-f]').forEach((i) => { v[i.dataset.f] = i.value; });
+  return v;
+}
+function hoursOf(v) {
+  const a = parseLocal(v.start), b = parseLocal(v.end), d = a && b ? (b - a) / 3600000 : 0;
+  const split = Object.fromEntries(CATS.map((c) => [c.k, num(v[c.k])])), ot = num(v.ot), sum = sumCats(split);
+  const problem = d <= 0 ? 'fix the working time' : d > 24 ? 'keep the shift under 24 hours' : splitProblems(d, split, ot).join(' and ');
+  return { a, b, d, split, ot, sum, problem };
+}
+const personHours = (id) => hoursOf(bulk.own[id] || groupHours());
+// An entry already on this phone that covers part of the same time, so nobody is logged twice.
+function clashOf(id, h, logs) {
+  return h.d > 0 ? logs.find((l) => l.empId === id && new Date(l.start) < h.b && new Date(l.end) > h.a) : undefined;
+}
+const clashText = (l) => { const s = new Date(l.start); return 'Already logged ' + fmtDay(s) + ' ' + fmtT(s) + '–' + fmtT(new Date(l.end)) + ' on ' + l.project; };
+const fieldHtml = (v, k, label, attrs) => '<label class="hint">' + label + '<input data-f="' + k + '" value="' + esc(v[k]) + '" ' + attrs + '></label>';
+// The five IRATA categories, their running total and OT. Used for the group and for each adjusted person.
+function hoursHtml(v) {
+  const f = (k, label) => fieldHtml(v, k, label, 'type="number" inputmode="decimal" min="0" step="0.5" placeholder="0"');
+  return '<fieldset class="cat"><legend>Onshore</legend><div class="two">' + f('onRope', 'On rope') + f('onOther', 'Other (non-rope)') + '</div></fieldset>' +
+    '<fieldset class="cat"><legend>Offshore</legend><div class="two">' + f('offRope', 'On rope') + f('offOther', 'Other (non-rope)') + '</div></fieldset>' +
+    '<fieldset class="cat"><legend>Training and overtime</legend><div class="two">' + f('training', 'Training') + f('ot', 'OT (part of total)') + '</div></fieldset><div class="sum" data-bd></div>';
+}
+function ownHtml(id) {
+  const v = bulk.own[id];
+  return '<div class="own hours" data-own="' + esc(id) + '">' + fieldHtml(v, 'start', 'Start', 'type="datetime-local" step="300"') + fieldHtml(v, 'end', 'End', 'type="datetime-local" step="300"') + hoursHtml(v) +
+    '<label class="hint">Remark for this person (optional)<textarea data-f="remarks" maxlength="500" style="min-height:64px" placeholder="Leave empty to use the group remark">' + esc(v.remarks) + '</textarea></label></div>';
+}
+// Rebuilds the list. Only for ticking and opening rows: typing goes through renderBulk, which keeps the keyboard open.
+function renderBulkList() {
+  const p = $('bProject').value;
+  $('bTools').classList.toggle('hide', !p);
+  $('bList').innerHTML = !p ? '<p class="empty">Select a project to see its employees.</p>' : crewOf(p).map((e) => {
+    const on = bulk.picked.has(e.id), own = !!bulk.own[e.id];
+    return '<div class="pick" data-row="' + esc(e.id) + '"><div class="pickrow"><label><input type="checkbox" data-pick="' + esc(e.id) + '"' + (on ? ' checked' : '') + '><span class="grow"><strong>' + esc(e.name) + '</strong><small>' + esc(e.id) + ' · ' + esc(e.role) + '</small><small data-status></small></span></label>' +
+      (on ? '<button type="button" class="link" data-adjust="' + esc(e.id) + '" aria-label="' + (own ? 'Use group hours for ' : 'Adjust hours for ') + esc(e.name) + '">' + (own ? 'Use group' : 'Adjust') + '</button>' : '') + '</div>' + (on && own ? ownHtml(e.id) : '') + '</div>';
+  }).join('');
+}
+function bulkProblems(logs) {
+  const p = [], ids = [...bulk.picked];
+  if (!$('bProject').value) p.push('pick a project');
+  else if (!$('bClient').value) p.push('pick a client');
+  if (!ids.length) p.push('tick at least one employee');
+  const g = hoursOf(groupHours());
+  if (g.problem && (!ids.length || ids.some((id) => !bulk.own[id]))) p.push(g.problem);
+  ids.forEach((id) => {
+    const h = personHours(id);
+    if (bulk.own[id] && h.problem) p.push(h.problem + ' for ' + emp(id).name);
+    else if (clashOf(id, h, logs)) p.push('untick ' + emp(id).name + ' or change their time (already logged)');
+  });
+  return p;
+}
+function renderBulk() {
+  $('bToday').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  $('bBy').textContent = 'Logged by ' + supLabel(me);
+  const logs = load(K.logs, []), g = hoursOf(groupHours()), n = bulk.picked.size;
+  $('bTimeErr').classList.toggle('hide', g.d > 0);
+  $('bDur').textContent = g.d > 0 ? fmtH(g.d) : '–';
+  $('bMustAdd').textContent = g.d > 0 ? 'Must add up to ' + fmtH(g.d) : '';
+  showBreakdown($('bHours').querySelector('[data-bd]'), g);
+  $('bCount').textContent = n + ' of ' + crewOf($('bProject').value).length + ' selected';
+  $('bNone').disabled = !n;
+  document.querySelectorAll('#bList [data-row]').forEach((row) => {
+    const id = row.dataset.row, h = personHours(id), clash = clashOf(id, h, logs), st = row.querySelector('[data-status]'), bd = row.querySelector('[data-bd]');
+    st.className = clash ? 'warn' : 'by';
+    st.textContent = clash ? clashText(clash) : bulk.picked.has(id) && h.d > 0 ? (bulk.own[id] ? 'Own hours: ' : 'Group hours: ') + fmtT(h.a) + '–' + fmtT(h.b) + ', ' + fmtH(h.d) : '';
+    if (bd) showBreakdown(bd, h);
+  });
+  const p = bulkProblems(logs);
+  $('submitBulk').disabled = p.length > 0;
+  $('submitBulk').textContent = n ? 'Submit hours for ' + n + (n === 1 ? ' employee' : ' employees') : 'Submit hours';
+  $('bulkHint').textContent = p.length ? 'To submit: ' + p.join(', ') + '.' : 'Ready to submit under your name.';
+}
+$('bProject').onchange = () => { bulk = { picked: new Set(), own: {} }; fillBulkClients(); renderBulkList(); renderBulk(); };
+$('bClient').onchange = renderBulk;
+$('bAll').onclick = () => {
+  const logs = load(K.logs, []); let skipped = 0;
+  crewOf($('bProject').value).forEach((e) => { if (bulk.picked.has(e.id)) return; if (clashOf(e.id, personHours(e.id), logs)) skipped++; else bulk.picked.add(e.id); });
+  if (skipped) toast(skipped + (skipped === 1 ? ' employee' : ' employees') + ' skipped: already logged for this time.');
+  renderBulkList(); renderBulk();
+};
+$('bNone').onclick = () => { bulk = { picked: new Set(), own: {} }; renderBulkList(); renderBulk(); };
+$('bList').addEventListener('change', (e) => {
+  const id = e.target.dataset.pick; if (!id) return;
+  if (e.target.checked) bulk.picked.add(id); else { bulk.picked.delete(id); delete bulk.own[id]; }
+  renderBulkList(); renderBulk();
+  document.querySelector('#bList [data-pick="' + id + '"]').focus();
+});
+$('bList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-adjust]'); if (!b) return;
+  const id = b.dataset.adjust;
+  if (bulk.own[id]) delete bulk.own[id]; else bulk.own[id] = groupHours();
+  renderBulkList(); renderBulk();
+  document.querySelector('#bList [data-adjust="' + id + '"]').focus();
+});
+$('bList').addEventListener('input', (e) => {
+  const box = e.target.closest('[data-own]'); if (!box) return;
+  bulk.own[box.dataset.own][e.target.dataset.f] = e.target.value; renderBulk();
+});
+['bStart', 'bEnd'].forEach((k) => $(k).oninput = () => { const d = hoursOf(groupHours()).d; if (d > 0) $('bSlider').value = Math.min(16, Math.max(0.5, Math.round(d * 2) / 2)); renderBulk(); });
+$('bSlider').oninput = () => { const a = parseLocal($('bStart').value); if (!a) return; $('bEnd').value = localInput(new Date(a.getTime() + $('bSlider').value * 3600000)); renderBulk(); };
+$('bHours').addEventListener('input', renderBulk);
+$('bRemarks').oninput = () => { $('bRc').textContent = $('bRemarks').value.length + ' / 500 characters'; };
+$('bulkForm').onsubmit = (e) => {
+  e.preventDefault();
+  const logs = load(K.logs, []), p = bulkProblems(logs);
+  if (p.length) { $('bulkErr').textContent = 'Please ' + p.join(', ') + '.'; $('bulkErr').classList.remove('hide'); return; }
+  const project = $('bProject').value, client = $('bClient').value, now = new Date(), shared = $('bRemarks').value.trim();
+  // One ordinary entry per person, so records, totals and the export treat them like any other entry.
+  const added = [...bulk.picked].map((id, i) => {
+    const h = personHours(id), own = bulk.own[id];
+    return { v: 2, id: 'L' + now.getTime() + '-' + i, empId: id, project, client, by: me, start: h.a.toISOString(), end: h.b.toISOString(), ...h.split, ot: h.ot, remarks: ((own && own.remarks.trim()) || shared).slice(0, 500), at: now.toISOString() };
+  });
+  if (!save(K.logs, logs.concat(added))) return;
+  $('t-bulkok').textContent = 'Hours logged for ' + added.length + (added.length === 1 ? ' employee' : ' employees');
+  $('bulkOkText').textContent = project + ' – ' + PRJ[project].name + ' · ' + client + ' – ' + CLI[client];
+  $('bulkOkList').innerHTML = added.map(entryHtml).join('');
+  resetBulk();
+  go('bulkok');
+};
+$('bulkRecords').onclick = () => { groupBy = 'prj'; go('records'); };
 
 // ---------- daily update (matches the WhatsApp daily report template) ----------
 const UF = ['uDate', 'uSite', 'uJob', 'uPlanned', 'uDays', 'uReach', 'uDrop', 'uLeave', 'uL3', 'uL2', 'uL1', 'uMandays', 'uProgress', 'uRemarks'];
@@ -562,7 +713,7 @@ $('clearYes').onclick = () => { Object.values(K).forEach((k) => { try { localSto
 
 // ---------- boot ----------
 setMode('signin');
-resetLog(); resetUpd();
+resetLog(); resetBulk(); resetUpd();
 let saved = null; try { saved = JSON.parse(localStorage.getItem(K.sess) || sessionStorage.getItem(K.sess) || 'null'); } catch (e) {}
 if (saved && SUP[saved.id] && saved.exp > Date.now()) { me = saved.id; go('home'); } else { try { localStorage.removeItem(K.sess); sessionStorage.removeItem(K.sess); } catch (e) {} go('login'); }
 
