@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AnchorLog</title>
-<meta name="description" content="AnchorLog demo: supervisors log working hours (rope, non-rope, OT) and send daily site updates.">
+<meta name="description" content="AnchorLog demo: supervisors log working hours (onshore, offshore, training, OT) and send daily site updates.">
 <meta name="theme-color" content="#10263F">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
@@ -94,6 +94,7 @@ h3{font-size:16px;margin:4px 0 10px}
 .tag{display:inline-block;font-size:12px;background:var(--mint);color:var(--teal-d);border-radius:6px;padding:2px 8px;margin:6px 6px 0 0}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cat{border:0;padding:0;margin:0 0 12px}.cat legend{font-weight:700;font-size:14px;padding:0;margin-bottom:4px}
 .dur{display:flex;justify-content:space-between;align-items:baseline;margin-top:6px}
 .dur strong{font-size:22px}
 .scale{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
@@ -121,8 +122,8 @@ h3{font-size:16px;margin:4px 0 10px}
 .pick small.by{color:var(--teal-d);font-weight:600}
 .pick small.warn{color:var(--err);font-weight:600}
 .own{background:var(--bg);border-radius:10px;padding:12px;margin:4px 0 10px;display:grid;gap:10px}
-.own label{margin:0;font-weight:600}
-.own .sum{margin-top:0}
+.hours label{margin:0;font-weight:600}
+.own .cat{margin:0}.hours .sum{margin-top:0}
 .tools{display:flex;gap:8px;align-items:center;margin-bottom:6px}
 .tools .hint{margin-left:auto}
 .chip:disabled{color:#8A94A3;cursor:not-allowed}
@@ -185,7 +186,7 @@ h3{font-size:16px;margin:4px 0 10px}
       <button class="btn" type="submit" id="loginBtn">Sign in</button>
       <p style="text-align:center;margin:12px 0 0;font-size:15px"><span id="switchPrompt">First time here?</span> <button type="button" class="link" id="switchMode">Create your password</button></p>
     </form>
-    <p class="demo">Demo IDs: SUP-07, SUP-12 or SUP-15. On first use, choose "Create your password".<br>Everything is saved only on this phone. Version 0.4 (demo, bulk attendance)</p>
+    <p class="demo">Demo IDs: SUP-07, SUP-12 or SUP-15. On first use, choose "Create your password".<br>Everything is saved only on this phone. Version 0.5 (demo, bulk attendance)</p>
   </main>
 </section>
 
@@ -203,7 +204,7 @@ h3{font-size:16px;margin:4px 0 10px}
     <h3 style="margin-top:0">What would you like to do?</h3>
     <button class="big" data-go="log">
       <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
-      <span><h2>Log hours</h2><p>Record your team's working hours, split into rope, non-rope and OT.</p><span class="st" id="hHours" data-sk></span></span>
+      <span><h2>Log hours</h2><p>Record your team's working hours, split into onshore, offshore and training.</p><span class="st" id="hHours" data-sk></span></span>
     </button>
     <button class="big" data-go="bulk">
       <span class="ic"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0E6B6A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 5.2a3.5 3.5 0 0 1 0 5.6M18 14.6c2.1.8 3.5 2.8 3.5 5.4"/></svg></span>
@@ -254,13 +255,22 @@ h3{font-size:16px;margin:4px 0 10px}
         <div class="dur"><span class="hint">Total time</span><strong id="durLabel">10 h</strong></div>
         <div class="err hide" id="timeErr" style="margin-top:10px">End time must be after the start time.</div>
         <div style="margin-top:16px">
-          <label style="display:flex;justify-content:space-between"><span>Hours breakdown</span><span class="hint" id="mustAdd"></span></label>
-          <div class="three">
-            <div><label for="rope" class="hint" style="font-weight:600">Rope</label><input type="number" id="rope" inputmode="decimal" min="0" step="0.5" placeholder="0"></div>
-            <div><label for="nonrope" class="hint" style="font-weight:600">Non-rope</label><input type="number" id="nonrope" inputmode="decimal" min="0" step="0.5" placeholder="0"></div>
-            <div><label for="ot" class="hint" style="font-weight:600">OT</label><input type="number" id="ot" inputmode="decimal" min="0" step="0.5" placeholder="0"></div>
-          </div>
+          <label style="display:flex;justify-content:space-between"><span>Hours by IRATA category</span><span class="hint" id="mustAdd"></span></label>
+          <fieldset class="cat"><legend>Onshore</legend><div class="two">
+            <div><label for="onRope" class="hint" style="font-weight:600">On rope</label><input type="number" id="onRope" inputmode="decimal" min="0" step="0.5" placeholder="0"></div>
+            <div><label for="onOther" class="hint" style="font-weight:600">Other (non-rope)</label><input type="number" id="onOther" inputmode="decimal" min="0" step="0.5" placeholder="0"></div>
+          </div></fieldset>
+          <fieldset class="cat"><legend>Offshore</legend><div class="two">
+            <div><label for="offRope" class="hint" style="font-weight:600">On rope</label><input type="number" id="offRope" inputmode="decimal" min="0" step="0.5" placeholder="0"></div>
+            <div><label for="offOther" class="hint" style="font-weight:600">Other (non-rope)</label><input type="number" id="offOther" inputmode="decimal" min="0" step="0.5" placeholder="0"></div>
+          </div></fieldset>
+          <fieldset class="cat"><legend>Training</legend>
+            <input type="number" id="training" inputmode="decimal" min="0" step="0.5" placeholder="0" aria-label="Training hours">
+          </fieldset>
           <div class="sum bad" id="bd" role="status"></div>
+          <div style="margin-top:14px"><label for="ot">Of these hours, how many are overtime (OT)?</label><input type="number" id="ot" inputmode="decimal" min="0" step="0.5" placeholder="0" aria-describedby="otHint">
+          <p class="hint" id="otHint" style="margin:6px 0 0">Already counted in the total above. Leave empty if none.</p>
+          <div class="err hide" id="otErr" style="margin:8px 0 0">OT can't be more than the total time.</div></div>
         </div>
       </div>
 
@@ -338,13 +348,8 @@ h3{font-size:16px;margin:4px 0 10px}
         <div class="dur"><span class="hint">Total time each</span><strong id="bDur">10 h</strong></div>
         <div class="err hide" id="bTimeErr" style="margin-top:10px">End time must be after the start time.</div>
         <div style="margin-top:16px">
-          <label style="display:flex;justify-content:space-between"><span>Hours breakdown each</span><span class="hint" id="bMustAdd"></span></label>
-          <div class="three">
-            <div><label for="bRope" class="hint" style="font-weight:600">Rope</label><input type="number" id="bRope" inputmode="decimal" min="0" step="0.5" placeholder="0"></div>
-            <div><label for="bNonrope" class="hint" style="font-weight:600">Non-rope</label><input type="number" id="bNonrope" inputmode="decimal" min="0" step="0.5" placeholder="0"></div>
-            <div><label for="bOt" class="hint" style="font-weight:600">OT</label><input type="number" id="bOt" inputmode="decimal" min="0" step="0.5" placeholder="0"></div>
-          </div>
-          <div class="sum bad" id="bBd" role="status"></div>
+          <label style="display:flex;justify-content:space-between"><span>Hours by IRATA category, each</span><span class="hint" id="bMustAdd"></span></label>
+          <div class="hours" id="bHours"></div>
         </div>
         <p class="hint" style="margin:10px 0 0">Someone worked different hours? Tap Adjust next to their name in step 2.</p>
       </div>
@@ -461,6 +466,7 @@ h3{font-size:16px;margin:4px 0 10px}
   </div>
   <main>
     <div class="tabs" role="group" aria-label="Group by"><button class="chip" id="byEmp" aria-pressed="true">By employee</button><button class="chip" id="byPrj" aria-pressed="false">By project</button></div>
+    <div class="card sumlist hide" id="irata"><div style="align-items:center;border:0;padding:0 0 4px"><h3 style="margin:0;color:var(--ink)">IRATA hours</h3><select id="quarter" aria-label="Quarter" style="width:auto"></select></div><div id="irataRows" style="display:block;border:0;padding:0"></div></div>
     <div id="recList"></div>
     <div class="stack" style="margin-top:6px"><button class="btn ghost" id="exportCsv">Export hours (CSV)</button><button class="btn ghost" id="clearAll" style="color:var(--err);border-color:var(--err)">Clear all demo data</button></div>
     <div class="card hide" id="clearConfirm" style="margin-top:12px"><p style="margin:0 0 10px">Delete every hour entry, site update and password on this phone?</p><div class="two"><button class="btn small" id="clearYes" style="background:var(--err)">Delete</button><button class="btn ghost small" id="clearNo">Keep</button></div></div>
