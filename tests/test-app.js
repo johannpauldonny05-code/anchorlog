@@ -207,7 +207,7 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
     set($(w3, 'bProject'), 'P-24031', 'change');
     ok('bulk lists only the project crew', [...w3.document.querySelectorAll('#bList [data-row]')].map((r) => r.dataset.row).join() === 'EMP-1103,EMP-1121,EMP-1215');
     ok('bulk single client filled in', $(w3, 'bClient').value === 'C-3201');
-    $(w3, 'bAll').click();
+    w3.eval("wizGo('bulk', 'when'); wizGo('bulk', 'who')"); $(w3, 'bAll').click();
     ok('select all skips someone already logged for that time', $(w3, 'bCount').textContent === '2 of 3' && !q('[data-pick="EMP-1215"]').checked, $(w3, 'bCount').textContent);
     w3.eval("wizGo('bulk', 'check')"); set(w3.document.querySelector('#bHours [data-f="onRope"]'), '7'); set(w3.document.querySelector('#bHours [data-f="offOther"]'), '2'); submit();
     ok('bulk blocked when group breakdown does not match', saved().length === 1 && $(w3, 'submitBulk').disabled && /add up to 10 h/.test($(w3, 'bulkHint').textContent), $(w3, 'bulkHint').textContent);

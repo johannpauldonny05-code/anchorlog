@@ -28,7 +28,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     const ctx = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined, serviceWorkers: 'block', acceptDownloads: true, ...opts });
     await ctx.addInitScript((s) => { if (!sessionStorage.getItem('primed')) { sessionStorage.setItem('primed', '1'); Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, JSON.stringify(v))); } }, { 'al.session': { id: 'SUP-07', exp: Date.now() + 3600000 }, 'al.logs': [], ...storage });
     await ctx.addInitScript((v) => localStorage.setItem('al.version', v), VERSION);
-    const page = await ctx.newPage(); watch(page); await page.goto(base); await page.waitForTimeout(550);
+    const page = await ctx.newPage(); page.setDefaultTimeout(10000); watch(page); await page.goto(base); await page.waitForTimeout(550);
     return page;
   }
   const logs = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('al.logs')));
@@ -43,6 +43,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   const next = async (page) => { await page.click('.screen.on .action [data-next]'); await page.waitForTimeout(350); };
   const to = async (page, kind, step) => { await page.evaluate(([k, s]) => { wizGo(k, s); }, [kind, step]); await page.waitForTimeout(320); };
   const at_ = (page) => page.locator('.screen.on form').getAttribute('data-now');
+  const project = async (page) => { for (const box of ['#projectBox', '#clientBox']) if (await at_(page) === 'project') { await page.locator(box + ' [data-opt]').first().click(); await page.waitForTimeout(600); } };
   const unfold = (page) => page.evaluate(() => { document.querySelectorAll('.screen.on details.note').forEach((d) => { d.open = true; }); });
 
   // The way a person goes through it: one question at a time, only tapping.
@@ -57,18 +58,22 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await p.click('#split .stepper:has(#onRope) [data-step="1"]'); ok('it says how much is left', /^9 h left to share/.test(await p.textContent('#bd')) && /Add 9 h/.test(await p.textContent('#split [data-fill=offRope]')));
     await p.click('#split [data-fill=offRope]'); ok('tapping a picture puts the rest there', await p.inputValue('#offRope') === '9' && await p.isEnabled('#s-log [data-next]')); await next(p);
     await p.click('#split [data-ot="1"]'); await p.click('#split .stepper:has(#ot) [data-step="1"]'); await p.waitForTimeout(500); ok('Yes to overtime asks how many hours', await at_(p) === 'ot' && await p.inputValue('#ot') === '2');
-    await next(p); if (await at_(p) === 'project') { await p.locator('#projectBox [data-opt]').first().click(); await p.waitForTimeout(600); if (await at_(p) === 'project') { await p.locator('#clientBox [data-opt]').first().click(); await p.waitForTimeout(600); } }
+    await next(p);
     ok('the last screen sums it up', await at_(p) === 'check' && /10 h.*Ahmed Hassan.*07:00 to 17:00.*Onshore on rope 1 h, Offshore on rope 9 h.*2 h/.test(await p.textContent('#lCheck')) && await p.isEnabled('#submitLog'), await p.textContent('#lCheck'));
     await p.click('[data-jump=when]'); await p.waitForTimeout(350); await p.fill('#end', key(at(-1, 1)) + 'T19:00'); await next(p);
     ok('a longer time asks for the extra hours, then comes straight back', await at_(p) === 'work' && /^2 h left/.test(await p.textContent('#bd'))); await p.click('#split .stepper:has(#offRope) [data-step="1"]'); await p.click('#split .stepper:has(#offRope) [data-step="1"]'); await next(p); ok('and is back at the check', await at_(p) === 'check');
-    await p.goBack(); await p.waitForTimeout(400); ok('the phone\'s back button goes back one question', await at_(p) === 'project' || await at_(p) === 'ot', await at_(p));
+    await p.goBack(); await p.waitForTimeout(400); ok('the phone\'s back button goes back one question', await at_(p) === 'ot', await at_(p));
     await to(p, 'log', 'check'); await p.click('#submitLog'); await p.waitForTimeout(400);
     let l = (await logs(p)).pop(); ok('saved in the same format as before', l.v === 2 && [l.onRope, l.onOther, l.offRope, l.offOther, l.training, l.ot].join() === '1,0,11,0,0,2' && l.empId === 'EMP-1103' && l.by === 'SUP-07');
     await home(p); ok('it shows on the first screen', /Done today 1 person/.test(await p.textContent('#dayTotal')) && await p.locator('#crew details').count() === 1);
 
     await go(p, 'bulk'); ok('Bulk log starts with the project', await p.textContent('#bQ') === 'Which project?');
-    await p.click('[data-opt=bProject][data-v="P-24031"]'); await p.waitForTimeout(700); await next(p); ok('then who worked', await at_(p) === 'who' && await p.isDisabled('#s-bulk [data-next]'));
-    await p.click('#bAll'); await next(p); await p.fill('#bHours [data-f=onRope]', '6'); await p.click('#bHours [data-fill=onOther]'); await next(p); await p.click('#bHours [data-ot="0"]'); await p.waitForTimeout(700);
+    await p.click('[data-opt=bProject][data-v="P-24031"]'); await p.waitForTimeout(700); ok('then who worked', await at_(p) === 'who' && await p.isDisabled('#s-bulk [data-next]'));
+    await p.click('#bAll'); ok('everyone can be chosen before the time is asked', await p.locator('#bList input:checked').count() === 3 && !(await p.locator('#bList .warn').count()));
+    await next(p); ok('then the time', await at_(p) === 'when' && await p.isEnabled('#s-bulk [data-next]')); await p.click('#bulkWhen [data-when=yest]');
+    ok('someone already logged for that time is named', /Ahmed Hassan/.test(await p.textContent('#bClash')) && await p.isDisabled('#s-bulk [data-next]')); await shot(p, 'bulk-clash');
+    await p.click('#leaveOut'); ok('and can be left out with one tap', !(await p.isVisible('#bClash')) && await p.isEnabled('#s-bulk [data-next]') && await p.locator('#bList input:checked').count() === 2);
+    await to(p, 'bulk', 'when'); await p.click('#bulkWhen [data-when=today]'); await to(p, 'bulk', 'who'); await p.click('#bAll'); await to(p, 'bulk', 'when'); await next(p); await p.fill('#bHours [data-f=onRope]', '6'); await p.click('#bHours [data-fill=onOther]'); await next(p); await p.click('#bHours [data-ot="0"]'); await p.waitForTimeout(700);
     ok('the crew check lists everyone', await at_(p) === 'check' && await p.locator('#bList [data-row]:visible').count() === 3 && await p.isEnabled('#submitBulk') && await p.locator('#bList input[type=checkbox]:visible').count() === 0, await p.textContent('#bulkHint'));
     await p.click('[data-adjust=EMP-1121]'); await p.fill('[data-own=EMP-1121] [data-f=end]', key(at(0, 1)) + 'T12:00'); await p.fill('[data-own=EMP-1121] [data-f=onRope]', ''); await p.fill('[data-own=EMP-1121] [data-f=onOther]', '5'); await p.waitForTimeout(100);
     ok('one person can have different hours', await p.isEnabled('#submitBulk'));
@@ -87,10 +92,10 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', -1)] }), on = (s, n) => p.locator('#' + s + ' button').nth(n), draft = (k) => p.evaluate((x) => !!((JSON.parse(localStorage.getItem('al.drafts')) || {})['SUP-07'] || {})[x], k), tap = async (l) => { await l.click(); await p.waitForTimeout(350); };
     await go(p, 'log'); ok('stages not reached yet cannot be tapped', await p.locator('#lQSteps button').count() === 6 && await p.locator('#lQSteps button:enabled').count() === 1);
     await p.click('[data-x=log]'); await p.waitForTimeout(300); ok('the X goes home at once when nothing is filled in', await p.isVisible('#s-home') && !(await p.isVisible('#sheet')));
-    await go(p, 'log'); await p.click('#results [data-emp=EMP-1057]'); await p.waitForTimeout(700); await next(p); await p.click('#split [data-fill=onRope]'); await next(p);
-    await tap(on('lQSteps', 0)); ok('tapping a stage goes back to it', await at_(p) === 'who'); await tap(on('lQSteps', 3)); ok('and forward to one already reached', await at_(p) === 'ot' && await p.isDisabled('#lQSteps button:last-child'));
-    await tap(on('lQSteps', 2)); await p.fill('#onRope', '3'); ok('a gap in the answers closes the stages after it', await on('lQSteps', 3).isDisabled()); await shot(p, 'stages');
-    await p.click('[data-back=log]'); await p.waitForTimeout(350); ok('the arrow still goes back one question', await at_(p) === 'when' && !(await p.isVisible('#sheet'))); await tap(on('lQSteps', 2));
+    await go(p, 'log'); await p.click('#results [data-emp=EMP-1057]'); await p.waitForTimeout(700); ok('after the person comes the project', await at_(p) === 'project'); await project(p); ok('and then the time', await at_(p) === 'when'); await next(p); await p.click('#split [data-fill=onRope]'); await next(p);
+    await tap(on('lQSteps', 0)); ok('tapping a stage goes back to it', await at_(p) === 'who'); await tap(on('lQSteps', 4)); ok('and forward to one already reached', await at_(p) === 'ot' && await p.isDisabled('#lQSteps button:last-child'));
+    await tap(on('lQSteps', 3)); await p.fill('#onRope', '3'); ok('a gap in the answers closes the stages after it', await on('lQSteps', 4).isDisabled()); await shot(p, 'stages');
+    await p.click('[data-back=log]'); await p.waitForTimeout(350); ok('the arrow still goes back one question', await at_(p) === 'when' && !(await p.isVisible('#sheet'))); await tap(on('lQSteps', 3));
     await p.click('[data-x=log]'); ok('with answers, the X warns first', await p.isVisible('#sheet') && /home page/.test(await p.textContent('#sheet')) && /cleared/.test(await p.textContent('#sheet'))); await shot(p, 'leave');
     await p.click('#sheet [data-close]'); ok('staying keeps everything', await at_(p) === 'work' && await p.inputValue('#onRope') === '3');
     await p.click('[data-x=log]'); await p.goBack(); await p.waitForTimeout(350); ok('the phone\'s back button only closes the warning', !(await p.isVisible('#sheet')) && await at_(p) === 'work');
@@ -276,7 +281,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('n', 'EMP-1121', -1, { start: at(-1, 19).toISOString(), end: at(0, 5).toISOString() })] });
     ok('first screen shows today\'s work', /1 person/.test(await p.textContent('#dayTotal')) && await p.locator('#crew details').count() === 1, await p.textContent('#dayTotal'));
     await go(p, 'log'); await p.fill('#q', 'priya'); await p.click('#results [data-emp]'); await p.waitForTimeout(600);
-    await p.click('[data-when=today]'); await p.fill('#start', key(at(0, 1)) + 'T07:00'); await p.fill('#end', key(at(0, 1)) + 'T09:30');
+    await to(p, 'log', 'when'); await p.click('[data-when=today]'); await p.fill('#start', key(at(0, 1)) + 'T07:00'); await p.fill('#end', key(at(0, 1)) + 'T09:30');
     ok('big times follow the picker', /07:00/.test(await p.textContent('#logForm .tile:first-child b')) && await p.textContent('#durLabel') === '2.5 h');
     await next(p);
     const plus = '#split .stepper:has(#onRope) [data-step="1"]'; await p.click(plus); await p.click(plus); await p.click(plus);
