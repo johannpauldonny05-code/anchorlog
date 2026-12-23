@@ -289,9 +289,13 @@
       <div class="seg big" id="lookMode" role="group" aria-label="Light or dark"></div>
       <div class="swatches" id="lookColour" role="group" aria-label="Color"></div>
     </details>
+    <details class="note setrow" data-signed><summary>My projects and technicians</summary>
+      <div id="reachList"></div>
+      <p class="hint">You can only log hours for these people. If someone is missing, ask the office.</p>
+    </details>
     <details class="note setrow"><summary>Company lists</summary>
       <p id="listNow" style="margin:0 0 6px"></p>
-      <p class="hint" style="margin:0 0 14px">Load your employees, projects and supervisors from one Excel file. The names stay on this phone and are never published with the app.</p>
+      <p class="hint" style="margin:0 0 14px">Load the Excel file the office sent you. The names stay on this phone and are never published with the app.</p>
       <div class="stack"><button type="button" class="btn" id="pickLists">Load an Excel or CSV file</button><button type="button" class="btn ghost" id="template">Download the template</button><button type="button" class="link hide" id="dropLists">Go back to the sample lists</button></div>
       <input type="file" id="listFile" class="hide" accept=".xlsx,.csv" aria-label="Company lists file">
     </details>

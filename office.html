@@ -27,16 +27,27 @@ th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--hair);white
 th{color:var(--muted);font-weight:600}
 td.n,th.n{text-align:right}
 tr.total td{font-weight:700;border-top:2px solid var(--line)}
+td.wrap{white-space:normal;min-width:180px}
+.who summary{font-weight:600;cursor:pointer}
+.who .btn.small{margin:0}
 .warnlist{margin:6px 0 0;padding-left:20px}
 </style>
 </head>
 <body>
 <div class="top"><div class="wide"><div><h1>AnchorLog office</h1><div class="sub">Combine the files your supervisors send</div></div><span class="pill">Nothing is uploaded. Files are read on this computer only.</span></div></div>
 <main class="wide">
+  <details class="card who" id="whoBox" open><summary>Who controls what</summary>
+    <p class="hint">Load the Excel file with your employees, projects and supervisors. On the Supervisors sheet, fill in <strong>Projects</strong> (project numbers) and <strong>Technicians</strong> (employee IDs), with commas between them. Leave Technicians empty to give a supervisor everyone on their projects. Type ALL for a supervisor who controls everything.</p>
+    <button type="button" class="btn small" id="pickLists">Load company lists</button><input type="file" id="listFile" class="hide" accept=".xlsx" aria-label="Company lists file">
+    <div id="access" class="hide"><div id="accessNote"></div>
+      <p>Send each supervisor their own phone file. It holds only their projects and technicians. They open AnchorLog, then Settings, then Company lists.</p>
+      <div class="scroll"><table id="accessRows"></table></div></div>
+  </details>
   <div class="drop" id="drop"><strong>Drop the supervisors' office files here</strong><div class="hint">Load every supervisor's latest file. Loading a newer file updates what is already here.</div><button type="button" class="btn small" id="pick">Choose files</button><input type="file" id="files" class="hide" multiple accept=".txt,.json,text/plain" aria-label="Office files"></div>
   <div id="msg" role="status"></div>
   <div id="work" class="hide">
     <div class="card scroll"><table id="loaded"></table></div>
+    <div id="outside"></div>
     <div id="warn"></div>
     <div class="bar">
       <select id="period" aria-label="Month or quarter"></select>

@@ -7,6 +7,7 @@ const pad = (n) => String(n).padStart(2, '0');
 const dayKey = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const fmtH = (h) => (Math.round(h * 100) / 100) + ' h';
 const fmtT = (d) => pad(d.getHours()) + ':' + pad(d.getMinutes());
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
 const round2 = (h) => Math.round(h * 100) / 100;
 
 // ---------- IRATA hour categories ----------
@@ -189,8 +190,9 @@ function makeXlsx(sheets) {
     ['xl/styles.xml', top + '<styleSheet xmlns="' + main + '"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="2"><xf fontId="0" xfId="0"/><xf fontId="1" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
     ...sheets.map((s, i) => ['xl/worksheets/sheet' + (i + 1) + '.xml', sheetXml(s)])
   ];
-  return new Blob(zipStored(files), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  return new Blob(zipStored(files), { type: XLSX });
 }
+const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 // Reads every sheet of a workbook as rows of text.
 const MAX_UNZIPPED = 40 * 1024 * 1024;
 async function readXlsx(buf) {
@@ -235,6 +237,106 @@ async function readXlsx(buf) {
       return Array.from(cells, (x) => x ?? '');
     }) });
   }
+  return out;
+}
+
+// ---------- company lists ----------
+// { sup: { id: { name, site, projects, crew } }, emp: [{ id, name, projects, ... }], prj: { id: { name, clients } }, cli: { id: name } }
+const LIST_NAMES = { emp: 'employees', prj: 'projects', sup: 'supervisors' };
+// Accepts the column names people commonly use, in any order.
+const COLS = {
+  empId: ['employeeid', 'empid', 'employeeno', 'employeenumber', 'empno', 'staffid', 'badgeno'], supId: ['supervisorid', 'supid', 'supervisorno'],
+  name: ['name', 'employeename', 'fullname', 'supervisorname', 'empname'], role: ['designation', 'role', 'position', 'jobtitle', 'trade'], dept: ['department', 'dept'],
+  level: ['iratalevel', 'level', 'irata'], shift: ['shift'], pay: ['paytype'], site: ['site', 'location'],
+  project: ['projects', 'project', 'projectnumber', 'projectno', 'projectid', 'assignedprojects'], projectName: ['projectname', 'projectdescription'], client: ['client', 'clientnumber', 'clientno', 'clientid'], clientName: ['clientname'],
+  crew: ['technicians', 'technicianids', 'technician', 'crew', 'team', 'employees', 'employeeids']
+};
+const ID_OK = /^[A-Z0-9][A-Z0-9 ._\/&()-]{0,39}$/;
+function levelOf(v) { const t = String(v).trim().toUpperCase(), m = /^(?:IRATA\s*)?(?:LEVEL|L)?\s*([123])$/.exec(t); return !t ? '' : m ? 'L' + m[1] : t === 'MANAGER' ? 'Manager' : 'Other'; }
+// Turns sheets into lists. Each sheet is recognised by its headings: employees, projects or supervisors.
+function readLists(sheets) {
+  const out = {}, bad = [];
+  sheets.forEach(({ rows }) => {
+    let cols = null, at = -1;
+    for (let i = 0; i < Math.min(10, rows.length) && !cols; i++) {
+      const h = rows[i].map((x) => String(x).toLowerCase().replace(/[^a-z]/g, '')), c = {};
+      Object.entries(COLS).forEach(([k, names]) => { const n = h.findIndex((x) => names.includes(x)); if (n >= 0) c[k] = n; });
+      if ((c.supId !== undefined || c.empId !== undefined) && c.name !== undefined || c.project !== undefined && c.client !== undefined) { cols = c; at = i; }
+    }
+    if (!cols) return;
+    const kind = cols.empId !== undefined ? 'emp' : cols.supId !== undefined ? 'sup' : 'prj';
+    rows.slice(at + 1).forEach((r, i) => {
+      const v = (k) => cols[k] === undefined ? '' : String(r[cols[k]] ?? '').trim().slice(0, 120), id = (k) => v(k).toUpperCase();
+      const ids = (k) => cols[k] === undefined ? [] : [...new Set(String(r[cols[k]] ?? '').slice(0, 20000).toUpperCase().split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean))];
+      if (!r.some((x) => String(x).trim())) return;
+      const where = LIST_NAMES[kind] + ' row ' + (at + i + 2);
+      if (kind === 'prj') {
+        if (!ID_OK.test(id('project')) || !ID_OK.test(id('client'))) { bad.push(where + ' needs a project number and a client number'); return; }
+        const p = out.prj = out.prj || {}, x = p[id('project')] = p[id('project')] || { name: v('projectName'), clients: [] };
+        if (!x.clients.includes(id('client'))) x.clients.push(id('client'));
+        (out.cli = out.cli || {})[id('client')] = v('clientName');
+        return;
+      }
+      const key = id(kind === 'emp' ? 'empId' : 'supId');
+      if (!ID_OK.test(key) || !v('name')) { bad.push(where + ' needs an ID and a name'); return; }
+      if (kind === 'sup') {
+        const all = out.sup = out.sup || {}, old = all[key], s = all[key] = { name: v('name'), site: v('site') };
+        // Without these columns nobody is limited, as in lists made before 1.5. With them, an empty cell means no projects.
+        if (cols.project === undefined && cols.crew === undefined) return;
+        s.projects = ids('project'); s.crew = ids('crew');
+        if (s.crew.length && !s.projects.length) { bad.push(where + ' has technicians but no projects'); return; }
+        if (old) { s.projects = [...new Set([...old.projects, ...s.projects])]; s.crew = old.crew.length && s.crew.length ? [...new Set([...old.crew, ...s.crew])] : []; }
+        return;
+      }
+      const list = out.emp = out.emp || [], projects = ids('project'), had = list.find((e) => e.id === key);
+      if (had) { had.projects = [...new Set([...had.projects, ...projects])]; return; }
+      list.push({ id: key, name: v('name'), role: v('role'), dept: v('dept'), level: levelOf(v('level')), shift: v('shift'), pay: v('pay'), projects });
+    });
+  });
+  return { out, bad };
+}
+const short = (list, n = 5) => list.slice(0, n).join(', ') + (list.length > n ? ' and ' + (list.length - n) + ' more' : '');
+// What one supervisor controls. projects: the project IDs they may use. people: the technicians they may log.
+// on(e): the projects they may log that person on; empty when that person is not theirs.
+// A supervisor with no projects field is not limited. ALL in either column means every one.
+// With the Technicians cell empty, they get everyone assigned to their projects. Someone with no projects
+// of their own can go anywhere, so a limited supervisor gets them only when they are named, or with ALL.
+function accessOf(lists, id) {
+  const s = lists.sup[id], limited = !!(s && s.projects), every = Object.keys(lists.prj);
+  const projects = !s ? [] : !limited || s.projects.includes('ALL') ? every : every.filter((p) => s.projects.includes(p));
+  const crew = (s && s.crew) || [], named = crew.length && !crew.includes('ALL') ? new Set(crew) : null;
+  const loose = !limited || crew.length > 0 || s.projects.includes('ALL');
+  const on = (e) => named && !named.has(e.id) ? [] : !e.projects.length ? (loose ? projects : []) : e.projects.filter((p) => projects.includes(p));
+  return { limited, projects, on, people: lists.emp.filter((e) => on(e).length) };
+}
+// Mistakes in who controls what, in words the office can act on.
+function accessProblems(lists) {
+  const out = [], people = new Map(lists.emp.map((e) => [e.id, e]));
+  Object.entries(lists.sup).forEach(([id, s]) => {
+    if (!s.projects) return;
+    const noPrj = s.projects.filter((p) => p !== 'ALL' && !lists.prj[p]), noEmp = s.crew.filter((x) => x !== 'ALL' && !people.has(x)), a = accessOf(lists, id);
+    if (noPrj.length) out.push(id + ' has projects that are not in the project list: ' + short(noPrj));
+    if (noEmp.length) out.push(id + ' has technicians that are not in the employee list: ' + short(noEmp));
+    const apart = noPrj.length ? [] : s.crew.filter((x) => people.has(x) && !a.on(people.get(x)).length);
+    if (apart.length) out.push(id + ' has technicians who are not on any of their projects: ' + short(apart));
+  });
+  return out;
+}
+const lostProjects = (lists) => [...new Set(lists.emp.flatMap((e) => e.projects).filter((p) => !lists.prj[p]))];
+const listSheets = (l) => [
+  { name: 'Employees', rows: [['Employee ID', 'Name', 'Designation', 'Department', 'IRATA level', 'Shift', 'Pay type', 'Projects'], ...l.emp.map((e) => [e.id, e.name, e.role, e.dept, e.level, e.shift, e.pay, e.projects.join(', ')])] },
+  { name: 'Projects', rows: [['Project number', 'Project name', 'Client number', 'Client name'], ...Object.entries(l.prj).flatMap(([p, x]) => x.clients.map((c) => [p, x.name, c, l.cli[c] || '']))] },
+  { name: 'Supervisors', rows: [['Supervisor ID', 'Name', 'Site', 'Projects', 'Technicians'], ...Object.entries(l.sup).map(([id, x]) => [id, x.name, x.site, x.projects ? x.projects.join(', ') : 'ALL', (x.crew || []).join(', ')])] }
+];
+// The lists cut down to one supervisor, so their phone holds nobody else's people, projects or supervisor ID.
+function listsFor(lists, id) {
+  const a = accessOf(lists, id), s = lists.sup[id];
+  return { sup: { [id]: { name: s.name, site: s.site, projects: a.projects, crew: [] } }, emp: a.people.map((e) => ({ ...e, projects: a.on(e) })), prj: Object.fromEntries(a.projects.map((p) => [p, lists.prj[p]])), cli: lists.cli };
+}
+async function readListFile(file) {
+  const sheets = /\.xlsx$/i.test(file.name) ? await readXlsx(await file.arrayBuffer()) : [{ rows: parseCsv(await file.text()) }];
+  const { out, bad } = readLists(sheets);
+  if (bad.length) throw new Error('Nothing was loaded. Fix this in the file: ' + bad.slice(0, 4).join('; ') + (bad.length > 4 ? '; and ' + (bad.length - 4) + ' more' : '') + '.');
   return out;
 }
 

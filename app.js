@@ -1,9 +1,9 @@
 {
 // ---------- sample master data (demo) ----------
 const DEMO = { sup: {
-  'SUP-07': { name: 'S. Rahman', site: 'Site A – Jetty' },
-  'SUP-12': { name: 'K. Fernandes', site: 'Site B – Tank farm' },
-  'SUP-15': { name: 'M. Al Amin', site: 'Site C – Substation' }
+  'SUP-07': { name: 'S. Rahman', site: 'Site A – Jetty', projects: ['P-24017', 'P-24022', 'P-24031'], crew: ['EMP-1042', 'EMP-1103', 'EMP-1121', 'EMP-1215', 'EMP-1230'] },
+  'SUP-12': { name: 'K. Fernandes', site: 'Site B – Tank farm', projects: ['P-24022', 'P-24052'], crew: [] },
+  'SUP-15': { name: 'M. Al Amin', site: 'Site C – Substation', projects: ['P-24031', 'P-24045'], crew: [] }
 }, emp: [
   { id: 'EMP-1042', level: 'L3', name: 'Rahul Menon', role: 'Pipe Fitter', dept: 'Mechanical', shift: 'Day (06:00–14:00)', pay: 'Hourly', projects: ['P-24017', 'P-24045'] },
   { id: 'EMP-1057', level: 'L2', name: 'Maria Santos', role: 'Electrician', dept: 'Electrical', shift: 'Day (06:00–14:00)', pay: 'Hourly', projects: ['P-24022', 'P-24052'] },
@@ -46,11 +46,14 @@ const supLabel = (id) => (SUP[id] ? SUP[id].name + ' (' + id + ')' : id);
 const prjName = (p) => (PRJ[p] ? PRJ[p].name : '');
 const cliName = (c) => CLI[c] || '';
 const both = (id, name) => id + (name ? ' – ' + name : '');
-const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
 const newId = (kind) => kind + Date.now() + '-' + toHex(crypto.getRandomValues(new Uint8Array(4)).buffer);
 const emp = (id) => EMP.find((e) => e.id === id);
-// Someone with no projects in the list can be logged on any project.
-const projectsOf = (e) => e.projects.length ? e.projects : Object.keys(PRJ);
+// What the signed-in supervisor controls. EMP and PRJ hold everyone on this phone and are only for looking up names;
+// anything that can be chosen or logged must come from here.
+let reached = {};
+function reach() { if (reached.me !== me || reached.emp !== EMP) reached = { me, emp: EMP, ...accessOf({ sup: SUP, emp: EMP, prj: PRJ }, me) }; return reached; }
+const projectsOf = (e) => reach().on(e);
+const NOT_MINE = 'is not one of your technicians now. Ask the office to change this.';
 let tt;
 // undo: { label, run } adds a button to the message, and the message stays longer.
 function toast(msg, undo) {
@@ -142,7 +145,7 @@ if (!localStorage.getItem(K.logs)) {
   const d = new Date(); d.setHours(0, 0, 0, 0);
   const at = (h, m) => { const x = new Date(d); x.setHours(h, m); return x.toISOString(); };
   save(K.logs, [
-    { v: 2, id: 's1', empId: 'EMP-1057', project: 'P-24022', client: 'C-3150', by: 'SUP-07', start: at(6, 0), end: at(14, 0), onRope: 6, onOther: 2, offRope: 0, offOther: 0, training: 0, ot: 0, remarks: '', at: at(14, 10), sample: true },
+    { v: 2, id: 's1', empId: 'EMP-1230', project: 'P-24022', client: 'C-3150', by: 'SUP-07', start: at(6, 0), end: at(14, 0), onRope: 6, onOther: 2, offRope: 0, offOther: 0, training: 0, ot: 0, remarks: '', at: at(14, 10), sample: true },
     { v: 2, id: 's2', empId: 'EMP-1103', project: 'P-24031', client: 'C-3201', by: 'SUP-07', start: at(7, 0), end: at(15, 30), onRope: 0, onOther: 0, offRope: 6.5, offOther: 2, training: 0, ot: 1.5, remarks: 'Stayed back to de-rig at Jetty B after wind stop.', at: at(15, 40), sample: true }
   ]);
   const y = new Date(d); y.setDate(y.getDate() - 1); y.setHours(17, 40);
@@ -478,9 +481,9 @@ const levelTag = (e) => '<span class="lv">' + esc({ Manager: 'Mgr', Other: 'Oth'
 function renderSearch() {
   const q = $('q').value.trim().toLowerCase(), MAX = 40;
   const recent = [...new Set(myLogs().sort((a, b) => b.at.localeCompare(a.at)).map((l) => l.empId))], rank = (e) => { const i = recent.indexOf(e.id); return i < 0 ? 1e6 : i; };
-  const all = EMP.filter((e) => !q || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q)).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  const all = reach().people.filter((e) => !q || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q)).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   put($('results'), all.slice(0, MAX).map((e) => '<button type="button" data-emp="' + esc(e.id) + '" aria-pressed="' + (e.id === sel) + '"><span class="grow"><strong>' + esc(e.name) + '</strong><small>' + esc(e.id) + ' · ' + esc(e.role) + '</small></span>' + levelTag(e) + '</button>').join('') +
-    (all.length > MAX ? '<p class="hint">Type a name to see more people.</p>' : '') || emptyHtml('No one found', 'Check the spelling, or type the ID number.'));
+    (all.length > MAX ? '<p class="hint">Type a name to see more people.</p>' : '') || (reach().people.length ? emptyHtml('No one found', 'Check the spelling, or type the ID number. You only see your own technicians.') : emptyHtml('No technicians yet', 'Ask the office to give you your technicians.')));
 }
 $('q').oninput = renderSearch;
 $('results').onclick = (e) => { const b = e.target.closest('[data-emp]'); if (b) { pickEmp(b.dataset.emp); answered('log'); } };
@@ -514,6 +517,7 @@ const put = (el, html) => { if (el.shown !== html) { el.innerHTML = html; el.sho
 function pickRows(id, nameOf) {
   const box = $(id + 'Box'), s = $(id), opts = [...s.options].map((o) => o.value).filter(Boolean), rows = opts.length > 0 && opts.length <= 6;
   s.classList.toggle('hide', rows);
+  if (id === 'bProject' && !opts.length) { s.classList.add('hide'); put(box, emptyHtml('No projects yet', 'Ask the office to give you your projects.')); return; }
   if (!rows) { put(box, ''); return; }
   const only = s.value && !openPick[id];
   put(box, opts.filter((v) => !only || v === s.value).map((v) => '<button type="button" class="opt" data-opt="' + id + '" data-v="' + esc(v) + '" aria-pressed="' + (v === s.value) + '"><span class="dot"></span><span class="grow"><strong>' + esc(nameOf(v) || v) + '</strong><span class="hint">' + (nameOf(v) ? esc(v) : '') + '</span></span>' + (only && opts.length > 1 ? '<em>Change</em>' : '') + '</button>').join(''));
@@ -677,6 +681,7 @@ function changeLog(id, fn) { return save(K.logs, allLogs().map((l) => l.id === i
 function editEntry(id) {
   const l = myLogs().find((x) => x.id === id); if (!l) return;
   if (!emp(l.empId)) { toast(l.empId + ' is no longer in the employee list.'); return; }
+  if (!projectsOf(emp(l.empId)).length) { toast(emp(l.empId).name + ' ' + NOT_MINE); return; }
   resetLog(); editing = id;
   pickEmp(l.empId);
   $('start').value = localInput(new Date(l.start)); $('end').value = localInput(new Date(l.end));
@@ -701,6 +706,7 @@ document.addEventListener('click', (e) => {
 });
 function putBack(id) {
   const l = allLogs().find((x) => x.id === id && x.by === me), clash = l && clashOf(l.empId, { a: new Date(l.start), b: new Date(l.end), d: entryHours(l) }, liveLogs());
+  if (l && emp(l.empId) && !projectsOf(emp(l.empId)).length) { toast(emp(l.empId).name + ' ' + NOT_MINE); return; }
   if (clash) { toast('Not put back. ' + clashText(clash) + '.'); return; }
   changeLog(id, (x) => { const { void: gone, ...rest } = x; return { ...rest, changed: new Date().toISOString(), was: pastOf(x) }; });
   if (RENDER[screen]) RENDER[screen]();
@@ -762,12 +768,12 @@ const valuesOf = (ids) => Object.fromEntries(ids.map((k) => [k, $(k).value]));
 const DRAFTS = {
   log: {
     read: () => ({ sel, f: valuesOf(L_FIELDS) }),
-    put: (d) => { if (d.sel && !emp(d.sel)) return; if (d.sel) pickEmp(d.sel); L_FIELDS.forEach((k) => { $(k).value = d.f[k] ?? ''; if (k === 'project') fillClients(); }); $('rc').textContent = $('remarks').value.length + ' / 500 characters'; }
+    put: (d) => { if (d.sel && !(emp(d.sel) && projectsOf(emp(d.sel)).length)) return; if (d.sel) pickEmp(d.sel); L_FIELDS.forEach((k) => { $(k).value = d.f[k] ?? ''; if (k === 'project') fillClients(); }); $('rc').textContent = $('remarks').value.length + ' / 500 characters'; }
   },
   bulk: {
     read: () => ({ picked: [...bulk.picked], own: bulk.own, project: $('bProject').value, client: $('bClient').value, group: { ...groupHours(), remarks: $('bRemarks').value } }),
     put: (d) => {
-      if (!PRJ[d.project]) return;
+      if (!reach().projects.includes(d.project)) return;
       const inCrew = (id) => crewOf(d.project).some((e) => e.id === id);
       $('bProject').value = d.project; fillBulkClients(); if (PRJ[d.project].clients.includes(d.client)) $('bClient').value = d.client;
       bulk = { picked: new Set(d.picked.filter(inCrew)), own: Object.fromEntries(Object.entries(d.own).filter(([id]) => inCrew(id))) };
@@ -841,11 +847,11 @@ $('repeat').onclick = (e) => {
 // bulk.picked: ticked employee ids. bulk.own: id -> that person's own times and hours, when they differ from the group.
 let bulk = { picked: new Set(), own: {} };
 const NO_HOURS = Object.fromEntries([...CATS.map((c) => c.k), 'ot'].map((k) => [k, '']));
-const crewOf = (project) => project ? EMP.filter((e) => projectsOf(e).includes(project)) : [];
+const crewOf = (project) => project ? reach().people.filter((e) => projectsOf(e).includes(project)) : [];
 function resetBulk() {
   draftNote.bulk = null; $('bFilter').value = '';
   bulk = { picked: new Set(), own: {} };
-  $('bProject').innerHTML = '<option value="">Select project</option>' + Object.keys(PRJ).map((p) => '<option value="' + esc(p) + '">' + esc(both(p, prjName(p))) + '</option>').join('');
+  $('bProject').innerHTML = '<option value="">Select project</option>' + reach().projects.map((p) => '<option value="' + esc(p) + '">' + esc(both(p, prjName(p))) + '</option>').join('');
   const s = new Date(); s.setHours(7, 0, 0, 0); const en = new Date(s); en.setHours(17, 0);
   $('bStart').value = localInput(s); $('bEnd').value = localInput(en);
   $('bHours').innerHTML = hoursHtml(NO_HOURS); $('bRemarks').value = '';
@@ -1213,7 +1219,7 @@ $('byDay').onclick = () => { groupBy = 'day'; renderRecords(); };
 $('month').onchange = () => { month = $('month').value; renderRecords(); };
 $('recSearch').oninput = renderRecords;
 const DONE = { shared: 'File shared.', downloaded: 'File saved to your downloads.' };
-$('exportXlsx').onclick = async () => { const r = await giveFile(new File([makeXlsx(timesheetBook(myLogs().map(named), month))], 'anchorlog-timesheet-' + month + '-' + me + '.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'AnchorLog timesheet'); if (DONE[r]) toast(DONE[r]); };
+$('exportXlsx').onclick = async () => { const r = await giveFile(new File([makeXlsx(timesheetBook(myLogs().map(named), month))], 'anchorlog-timesheet-' + month + '-' + me + '.xlsx', { type: XLSX }), 'AnchorLog timesheet'); if (DONE[r]) toast(DONE[r]); };
 $('exportCsv').onclick = () => giveFile(new File([toCsv(entryTable(myLogs().map(named)))], 'anchorlog-hours-' + todayKey() + '.csv', { type: 'text/csv' }), 'AnchorLog hours');
 
 // ---------- sending to the office ----------
@@ -1233,7 +1239,6 @@ async function sendFile(title) {
 $('sendOffice').onclick = () => sendFile('AnchorLog office file');
 
 // ---------- this phone: company lists, backup, password ----------
-const LIST_NAMES = { emp: 'employees', prj: 'projects', sup: 'supervisors' };
 const PHONE = '<svg class="pic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h14v26H9zM14 25h4"/></svg>';
 function renderLook() {
   const look = getLook();
@@ -1246,66 +1251,30 @@ function renderSetup() {
   const own = load(K.lists, null);
   $('setupBack').classList.toggle('hide', !!me); $('setupHead').classList.toggle('formhead', !me);
   if (me) { $('sWho').textContent = SUP[me].name; $('sSub').textContent = me + ' · ' + SUP[me].site; }
-  $('listNow').textContent = (own ? 'Your lists, loaded ' + stamp(own.at) + ': ' : 'Sample lists: ') + plural(EMP.length, 'employee') + ', ' + plural(Object.keys(PRJ).length, 'project') + ', ' + plural(Object.keys(SUP).length, 'supervisor') + '.';
-  $('dropLists').classList.toggle('hide', !own || !me);
+  const r = reach(), mineOnly = me && r.limited;
+  $('listNow').textContent = (own ? 'Your lists, loaded ' + stamp(own.at) + ': ' : 'Sample lists: ') + plural(mineOnly ? r.people.length : EMP.length, mineOnly ? 'technician' : 'employee') + ', ' + plural(mineOnly ? r.projects.length : Object.keys(PRJ).length, 'project') + (mineOnly ? '' : ', ' + plural(Object.keys(SUP).length, 'supervisor')) + '.';
+  $('dropLists').classList.toggle('hide', !own || !me || r.limited);
+  $('reachList').innerHTML = r.projects.map((p) => '<h3>' + esc(prjName(p) || p) + '</h3><p>' + (crewOf(p).map((e) => esc(e.name)).join('<br>') || 'No technicians') + '</p>').join('') || '<p>You have no projects yet.</p>';
   $('authNow').textContent = authOn() ? 'On' : 'Off';
   document.querySelectorAll('[data-signed]').forEach((el) => el.classList.toggle('hide', !me));
 }
-// Accepts the column names people commonly use, in any order.
-const COLS = {
-  empId: ['employeeid', 'empid', 'employeeno', 'employeenumber', 'empno', 'staffid', 'badgeno'], supId: ['supervisorid', 'supid', 'supervisorno'],
-  name: ['name', 'employeename', 'fullname', 'supervisorname', 'empname'], role: ['designation', 'role', 'position', 'jobtitle', 'trade'], dept: ['department', 'dept'],
-  level: ['iratalevel', 'level', 'irata'], shift: ['shift'], pay: ['paytype'], site: ['site', 'location'],
-  project: ['projects', 'project', 'projectnumber', 'projectno', 'projectid', 'assignedprojects'], projectName: ['projectname', 'projectdescription'], client: ['client', 'clientnumber', 'clientno', 'clientid'], clientName: ['clientname']
-};
-const ID_OK = /^[A-Z0-9][A-Z0-9 ._\/&()-]{0,39}$/;
-function levelOf(v) { const t = String(v).trim().toUpperCase(), m = /^(?:IRATA\s*)?(?:LEVEL|L)?\s*([123])$/.exec(t); return !t ? '' : m ? 'L' + m[1] : t === 'MANAGER' ? 'Manager' : 'Other'; }
-// Turns sheets into lists. Each sheet is recognised by its headings: employees, projects or supervisors.
-function readLists(sheets) {
-  const out = {}, bad = [];
-  sheets.forEach(({ rows }) => {
-    let cols = null, at = -1;
-    for (let i = 0; i < Math.min(10, rows.length) && !cols; i++) {
-      const h = rows[i].map((x) => String(x).toLowerCase().replace(/[^a-z]/g, '')), c = {};
-      Object.entries(COLS).forEach(([k, names]) => { const n = h.findIndex((x) => names.includes(x)); if (n >= 0) c[k] = n; });
-      if ((c.supId !== undefined || c.empId !== undefined) && c.name !== undefined || c.project !== undefined && c.client !== undefined) { cols = c; at = i; }
-    }
-    if (!cols) return;
-    const kind = cols.empId !== undefined ? 'emp' : cols.supId !== undefined ? 'sup' : 'prj';
-    rows.slice(at + 1).forEach((r, i) => {
-      const v = (k) => cols[k] === undefined ? '' : String(r[cols[k]] ?? '').trim().slice(0, 120), id = (k) => v(k).toUpperCase();
-      if (!r.some((x) => String(x).trim())) return;
-      const where = LIST_NAMES[kind] + ' row ' + (at + i + 2);
-      if (kind === 'prj') {
-        if (!ID_OK.test(id('project')) || !ID_OK.test(id('client'))) { bad.push(where + ' needs a project number and a client number'); return; }
-        const p = out.prj = out.prj || {}, x = p[id('project')] = p[id('project')] || { name: v('projectName'), clients: [] };
-        if (!x.clients.includes(id('client'))) x.clients.push(id('client'));
-        (out.cli = out.cli || {})[id('client')] = v('clientName');
-        return;
-      }
-      const key = id(kind === 'emp' ? 'empId' : 'supId');
-      if (!ID_OK.test(key) || !v('name')) { bad.push(where + ' needs an ID and a name'); return; }
-      if (kind === 'sup') { (out.sup = out.sup || {})[key] = { name: v('name'), site: v('site') }; return; }
-      const list = out.emp = out.emp || [], projects = id('project').split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean), had = list.find((e) => e.id === key);
-      if (had) { had.projects = [...new Set([...had.projects, ...projects])]; return; }
-      list.push({ id: key, name: v('name'), role: v('role'), dept: v('dept'), level: levelOf(v('level')), shift: v('shift'), pay: v('pay'), projects: [...new Set(projects)] });
-    });
-  });
-  return { out, bad };
-}
 function setupMsg(t, ok) { $('setupMsg').innerHTML = t ? '<div class="' + (ok ? 'ok' : 'err') + '" role="status">' + esc(t) + '</div>' : ''; if (t) $('setupMsg').scrollIntoView({ block: 'center' }); }
 async function loadLists(file) {
-  const sheets = /\.xlsx$/i.test(file.name) ? await readXlsx(await file.arrayBuffer()) : [{ rows: parseCsv(await file.text()) }];
-  const { out, bad } = readLists(sheets), kinds = Object.keys(LIST_NAMES).filter((k) => out[k]);
-  if (bad.length) throw new Error('Nothing was loaded. Fix this in the file: ' + bad.slice(0, 4).join('; ') + (bad.length > 4 ? '; and ' + (bad.length - 4) + ' more' : '') + '.');
+  const out = await readListFile(file), kinds = Object.keys(LIST_NAMES).filter((k) => out[k]);
   if (!kinds.length) throw new Error('No list was found. The first row needs headings such as Employee ID and Name, or Project number and Client number. Download the template to see the layout.');
   const own = load(K.lists, null);
   // A list this file leaves out stays as it was, except that sample employees never mix with real projects.
   const next = { at: new Date().toISOString(), sup: { ...(out.sup || SUP) }, emp: out.emp || EMP, prj: out.prj || PRJ, cli: out.cli || CLI };
+  const limits = (sup) => Object.values(sup).some((s) => s.projects);
+  if (out.sup) {
+    if (own && limits(SUP) && !limits(out.sup)) throw new Error('Nothing was loaded. This file does not say which projects each supervisor controls. Ask the office for a new file.');
+    if (me && !out.sup[me] && limits(out.sup)) throw new Error('Nothing was loaded. This file is not for you: ' + me + ' is not in it. Ask the office for your own file.');
+  }
   if (me && !next.sup[me]) next.sup[me] = SUP[me]; // never lock out the person signed in
   if (!own && !(out.emp && out.prj) && (out.emp || out.prj)) throw new Error('Nothing was loaded. The first time, put employees and projects in one Excel file, each on its own sheet.');
-  const lost = [...new Set(next.emp.flatMap((e) => e.projects).filter((p) => !next.prj[p]))];
-  if (lost.length) throw new Error('Nothing was loaded. Employees are assigned to projects that are not in the project list: ' + lost.slice(0, 5).join(', ') + (lost.length > 5 ? ' and ' + (lost.length - 5) + ' more' : '') + '.');
+  const lost = lostProjects(next), wrong = out.sup ? accessProblems(next) : [];
+  if (lost.length) throw new Error('Nothing was loaded. Employees are assigned to projects that are not in the project list: ' + short(lost) + '.');
+  if (wrong.length) throw new Error('Nothing was loaded. Fix this in the file: ' + short(wrong, 4) + '.');
   if (!save(K.lists, next)) return;
   save(K.logs, allLogs().filter((l) => !l.sample)); save(K.upd, load(K.upd, []).filter((u) => !u.sample));
   useLists(); if (me) startForms(); renderSetup(); setLoginHelp();
@@ -1314,11 +1283,8 @@ async function loadLists(file) {
 async function fromInput(input, fn) { const f = input.files[0]; input.value = ''; if (!f) return; try { if (f.size > 20 * 1024 * 1024) throw new Error('This file is too large.'); await fn(f); } catch (e) { setupMsg(e.message || 'This file could not be read.'); } }
 $('listFile').onchange = () => fromInput($('listFile'), loadLists);
 $('pickLists').onclick = () => $('listFile').click();
-$('template').onclick = () => giveFile(new File([makeXlsx([
-  { name: 'Employees', rows: [['Employee ID', 'Name', 'Designation', 'Department', 'IRATA level', 'Shift', 'Pay type', 'Projects'], ...EMP.map((e) => [e.id, e.name, e.role, e.dept, e.level, e.shift, e.pay, e.projects.join(', ')])] },
-  { name: 'Projects', rows: [['Project number', 'Project name', 'Client number', 'Client name'], ...Object.entries(PRJ).flatMap(([p, x]) => x.clients.map((c) => [p, x.name, c, cliName(c)]))] },
-  { name: 'Supervisors', rows: [['Supervisor ID', 'Name', 'Site'], ...Object.entries(SUP).map(([id, x]) => [id, x.name, x.site])] }
-])], 'anchorlog-lists.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'AnchorLog lists');
+// Someone limited to their own people gets the sample layout, not the lists on this phone.
+$('template').onclick = () => giveFile(new File([makeXlsx(listSheets(reach().limited ? DEMO : { sup: SUP, emp: EMP, prj: PRJ, cli: CLI }))], 'anchorlog-lists.xlsx', { type: XLSX }), 'AnchorLog lists');
 $('dropLists').onclick = () => {
   if (!DEMO.sup[me]) { setupMsg('Your ID is not in the sample lists, so going back to them would lock you out.'); return; }
   localStorage.removeItem(K.lists); useLists(); startForms(); renderSetup(); setLoginHelp(); setupMsg('Back to the sample lists. Your entries are kept.', true);
