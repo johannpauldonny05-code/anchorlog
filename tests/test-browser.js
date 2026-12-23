@@ -92,7 +92,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', -1)] }), on = (s, n) => p.locator('#' + s + ' button').nth(n), draft = (k) => p.evaluate((x) => !!((JSON.parse(localStorage.getItem('al.drafts')) || {})['SUP-07'] || {})[x], k), tap = async (l) => { await l.click(); await p.waitForTimeout(350); };
     await go(p, 'log'); ok('stages not reached yet cannot be tapped', await p.locator('#lQSteps button').count() === 6 && await p.locator('#lQSteps button:enabled').count() === 1);
     await p.click('[data-x=log]'); await p.waitForTimeout(300); ok('the X goes home at once when nothing is filled in', await p.isVisible('#s-home') && !(await p.isVisible('#sheet')));
-    await go(p, 'log'); await p.click('#results [data-emp=EMP-1057]'); await p.waitForTimeout(700); ok('after the person comes the project', await at_(p) === 'project'); await project(p); ok('and then the time', await at_(p) === 'when'); await next(p); await p.click('#split [data-fill=onRope]'); await next(p);
+    await go(p, 'log'); await p.click('#results [data-emp=EMP-1121]'); await p.waitForTimeout(700); ok('after the person comes the project', await at_(p) === 'project'); await project(p); ok('and then the time', await at_(p) === 'when'); await next(p); await p.click('#split [data-fill=onRope]'); await next(p);
     await tap(on('lQSteps', 0)); ok('tapping a stage goes back to it', await at_(p) === 'who'); await tap(on('lQSteps', 4)); ok('and forward to one already reached', await at_(p) === 'ot' && await p.isDisabled('#lQSteps button:last-child'));
     await tap(on('lQSteps', 3)); await p.fill('#onRope', '3'); ok('a gap in the answers closes the stages after it', await on('lQSteps', 4).isDisabled()); await shot(p, 'stages');
     await p.click('[data-back=log]'); await p.waitForTimeout(350); ok('the arrow still goes back one question', await at_(p) === 'when' && !(await p.isVisible('#sheet'))); await tap(on('lQSteps', 3));
@@ -103,7 +103,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await go(p, 'log'); ok('the next one starts empty', await at_(p) === 'who' && await p.locator('#results [aria-pressed=true]').count() === 0 && await p.inputValue('#onRope') === '' && !(await p.isVisible('#logDraft')));
     await home(p); await go(p, 'bulk'); await p.click('[data-opt=bProject][data-v="P-24031"]'); await p.waitForTimeout(700); await p.click('[data-x=bulk]'); await p.click('[data-leave]'); await p.waitForTimeout(500); await go(p, 'bulk'); ok('the same for Bulk log', await at_(p) === 'project' && !(await p.inputValue('#bProject')) && !(await draft('bulk')));
     await home(p); await go(p, 'update'); await next(p); await p.fill('#uJob', 'ZZ1'); await p.click('[data-x=upd]'); await p.click('[data-leave]'); await p.waitForTimeout(500); await go(p, 'update'); ok('and for Site update', await at_(p) === 'day' && await p.inputValue('#uJob') !== 'ZZ1' && !(await draft('upd')));
-    await home(p); await go(p, 'log'); await p.click('#results [data-emp=EMP-1057]'); await p.waitForTimeout(600); await home(p); await tab(p, 'records'); await open(p, 'a'); await p.click('#recList [data-act=edit][data-id=a]'); await p.waitForTimeout(500); await p.click('[data-x=log]'); ok('leaving a correction says the entry stays', /stays as it was/.test(await p.textContent('#sheet')));
+    await home(p); await go(p, 'log'); await p.click('#results [data-emp=EMP-1121]'); await p.waitForTimeout(600); await home(p); await tab(p, 'records'); await open(p, 'a'); await p.click('#recList [data-act=edit][data-id=a]'); await p.waitForTimeout(500); await p.click('[data-x=log]'); ok('leaving a correction says the entry stays', /stays as it was/.test(await p.textContent('#sheet')));
     await p.click('[data-leave]'); await p.waitForTimeout(500); ok('and keeps the entry and the other unfinished one', (await logs(p))[0].onRope === 8 && await draft('log'));
     await p.context().close();
   }
@@ -195,6 +195,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await p.setInputFiles('#listFile', { name: 'lists.xlsx', mimeType: '', buffer: fs.readFileSync(t.path) }); await p.waitForSelector('#setupMsg .ok');
     ok('the template loads back, and samples are cleared', /7 employees, 5 projects, 3 supervisors/.test(await p.textContent('#setupMsg')) && (await logs(p)).map((l) => l.id).join() === 'a', await p.textContent('#setupMsg'));
     const csv = async (text) => { await p.setInputFiles('#listFile', { name: 'l.csv', mimeType: 'text/csv', buffer: Buffer.from(text) }); await p.waitForTimeout(150); return p.textContent('#setupMsg'); };
+    await csv('Supervisor ID,Name,Projects\nSUP-07,S. Rahman,ALL');
     ok('CSV with other headings, extra title row and quotes loads', /Loaded 3 employees/.test(await csv('Staff list 2026\nEmp No;Full Name;Position;Level;Assigned Projects\nx1;"Test; ""One""";Tech;3;p-24031\nx2;<img src=x onerror=alert(1)>;Tech;Level 2;\nx3;=Three;Tech;IRATA L1;P-24031,P-24022')), await p.textContent('#setupMsg'));
     ok('levels and projects are read', await p.evaluate(() => JSON.parse(localStorage.getItem('al.lists')).emp.map((e) => e.level + ':' + e.projects.join('+')).join()) === 'L3:P-24031,L2:,L1:P-24031+P-24022');
     ok('unknown project is refused and nothing changes', /not in the project list: P-9/.test(await csv('Employee ID,Name,Projects\nZ1,Z,P-9')) && await p.evaluate(() => JSON.parse(localStorage.getItem('al.lists')).emp.length) === 3);
@@ -203,6 +204,59 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await p.evaluate("go('bulk')"); await p.waitForTimeout(550); await p.click('[data-opt=bProject][data-v="P-24022"]'); await p.waitForTimeout(400);
     ok('someone with no projects can go on any project, names shown as text', await p.locator('#bList [data-row]').count() === 2 && await p.locator('#bList img').count() === 0);
     await p.context().close();
+  }
+
+  // Each supervisor reaches only their own projects and technicians; the office page hands these out and checks them.
+  async function control() {
+    const ids = (page) => page.locator('#results [data-emp]').evaluateAll((b) => b.map((x) => x.dataset.emp).sort().join());
+    const as = (id, more = {}) => phone({ 'al.session': { id, exp: Date.now() + 3600000 }, ...more });
+    const saysOn = (page) => page.textContent('#setupMsg');
+    const a = await as('SUP-07'), b = await as('SUP-12');
+    await go(a, 'log'); await go(b, 'log');
+    ok('two supervisors see different technicians', await ids(a) === 'EMP-1042,EMP-1103,EMP-1121,EMP-1215,EMP-1230' && await ids(b) === 'EMP-1057,EMP-1188,EMP-1215,EMP-1230', await ids(a) + ' / ' + await ids(b));
+    await a.fill('#q', 'Maria'); ok('searching does not find someone else\'s technician', await ids(a) === '' && /only see your own/.test(await a.textContent('#results')));
+    ok('a person is offered only on the supervisor\'s projects', await b.evaluate(() => { pickEmp('EMP-1188'); return [...document.getElementById('project').options].map((o) => o.value).filter(Boolean).join(); }) === 'P-24022,P-24052');
+    await home(a); await go(a, 'bulk'); ok('Bulk log lists only their projects', await a.locator('[data-opt=bProject]').evaluateAll((x) => x.map((y) => y.dataset.v).join()) === 'P-24017,P-24022,P-24031');
+    await a.click('[data-opt=bProject][data-v="P-24022"]'); await a.waitForTimeout(400); ok('and only their people on it', await a.locator('#bList [data-row]').evaluateAll((x) => x.map((y) => y.dataset.row).join()) === 'EMP-1230');
+    await a.evaluate("startOver('bulk'); go('setup')"); await unfold(a); ok('Settings shows who they control', /Priya Nair/.test(await a.textContent('#reachList')) && !/Maria/.test(await a.textContent('#reachList')) && /5 technicians, 3 projects/.test(await a.textContent('#listNow'))); await shot(a, 'my-people');
+    await a.context().close(); await b.context().close();
+
+    const moved = await phone({ 'al.logs': [entry('m', 'EMP-1057', 0, { project: 'P-24022', client: 'C-3150' })], 'al.drafts': { 'SUP-07': { log: { at: new Date().toISOString(), sel: 'EMP-1057', f: {} }, bulk: { at: new Date().toISOString(), picked: ['EMP-1188'], own: {}, project: 'P-24045', client: 'C-3107', group: {} } } } });
+    ok('an unfinished form for someone else\'s technician is not opened', await moved.evaluate(() => !document.querySelector('#results [aria-pressed=true]') && !document.getElementById('bProject').value));
+    await tab(moved, 'records'); await open(moved, 'm'); await moved.click('#recList [data-act=edit][data-id=m]'); await moved.waitForTimeout(200);
+    ok('an entry for a technician who moved away stays visible but cannot be changed', /not one of your technicians now/.test(await moved.textContent('#toast')) && await moved.locator('#s-records.on').count() === 1);
+    await moved.context().close();
+
+    // The office page: load the lists, make a phone file, check what comes back.
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 }, serviceWorkers: 'block' }), o = await ctx.newPage(); watch(o); await o.goto(base + 'office.html');
+    const make = (sup, emps) => o.evaluate(async ([s, e]) => { const b = makeXlsx([{ name: 'Employees', rows: [['Employee ID', 'Name', 'Projects'], ...e] }, { name: 'Projects', rows: [['Project number', 'Project name', 'Client number', 'Client name'], ['P-1', 'Tower', 'C-1', 'One'], ['P-2', 'Bridge', 'C-2', 'Two']] }, { name: 'Supervisors', rows: s }]); return [...new Uint8Array(await b.arrayBuffer())]; }, [sup, emps]);
+    const EMPS = [['T1', 'Ana', 'P-1'], ['T2', 'Ben', 'P-1, P-2'], ['T3', '<img src=x>', 'P-2'], ['T4', 'Dev', '']], HEAD = ['Supervisor ID', 'Name', 'Site', 'Projects', 'Technicians'];
+    const give = async (rows, name = 'lists.xlsx') => { await o.setInputFiles('#listFile', { name, mimeType: '', buffer: Buffer.from(await make(rows, EMPS)) }); await o.waitForTimeout(250); return o.textContent('#msg'); };
+    ok('a mistyped project or technician is reported', /SUP-07 has projects that are not in the project list: P-9/.test(await give([HEAD, ['SUP-07', 'S. Rahman', '', 'P-9', '']])) && /not in the employee list: T9/.test(await give([HEAD, ['SUP-07', 'S. Rahman', '', 'P-1', 'T9']])) && /not on any of their projects: T3/.test(await give([HEAD, ['SUP-07', 'S. Rahman', '', 'P-1', 'T3']])) && /technicians but no projects/.test(await give([HEAD, ['SUP-07', 'S. Rahman', '', '', 'T1']])));
+    await give([HEAD.slice(0, 3), ['SUP-07', 'S. Rahman', '']]); ok('lists without the new columns say nobody is limited', /Nobody is limited yet/.test(await o.textContent('#accessNote')));
+    const ROWS = [HEAD, ['SUP-07', 'S. Rahman', 'North', 'P-1', ''], ['SUP-12', 'K. Fernandes', '', 'P-1, P-2', 'T2, T4'], ['SUP-15', 'M. Al Amin', '', '', ''], ['SUP-20', 'Boss', '', 'ALL', 'ALL']], who = async (id) => (await o.locator('#accessRows tr:has([data-make="' + id + '"])').textContent());
+    ok('good lists load', await give(ROWS) === ''); const seen = [await who('SUP-07'), await who('SUP-12'), await who('SUP-15'), await who('SUP-20')];
+    ok('the table shows who each one controls', /2: Ana, Ben/.test(seen[0]) && /2: Ben, Dev/.test(seen[1]) && /None/.test(seen[2]) && /4: /.test(seen[3]) && await o.isDisabled('[data-make=SUP-15]') && await o.locator('#accessRows img').count() === 0, seen.join(' | '));
+    if (shots) await o.screenshot({ path: path.join(shots, 'office-control.png') });
+    const mine = await file(o, () => o.click('[data-make=SUP-07]')), full = Buffer.from(await make(ROWS, EMPS)), old = Buffer.from(await make([HEAD.slice(0, 3), ['SUP-07', 'S. Rahman', '']], EMPS)), theirs = await file(o, () => o.click('[data-make=SUP-12]'));
+    const p = await phone({}); await p.evaluate("go('setup')"); await unfold(p);
+    const put = async (buffer) => { await p.evaluate(() => setupMsg('')); await p.setInputFiles('#listFile', { name: 'x.xlsx', mimeType: '', buffer }); await p.waitForSelector('#setupMsg div'); return saysOn(p); };
+    ok('the phone file loads', /Loaded 2 employees, 1 projects, 1 supervisors/.test(await put(fs.readFileSync(mine.path))), await saysOn(p));
+    ok('and holds nobody else', await p.evaluate(() => { const l = JSON.parse(localStorage.getItem('al.lists')); return l.emp.map((e) => e.id).join() === 'T1,T2' && Object.keys(l.sup).join() === 'SUP-07' && Object.keys(l.prj).join() === 'P-1' && Object.keys(l.cli).join() === 'C-1'; }));
+    ok('another supervisor\'s file is refused', /not for you/.test(await put(fs.readFileSync(theirs.path))));
+    ok('a file without limits cannot replace one with limits', /does not say which projects/.test(await put(old)));
+    ok('limits cannot be dropped by going back to the samples', !(await p.isVisible('#dropLists')));
+    await put(full); ok('the full lists still limit each supervisor', await p.evaluate(() => { go('log'); return [...document.querySelectorAll('#results [data-emp]')].map((x) => x.dataset.emp).sort().join(); }) === 'T1,T2');
+    await p.context().close();
+
+    const row = (id, by, empId, project) => entry(id, empId, 0, { by, project, client: 'C-1', byName: by, empName: empId, start: at(0, id.charCodeAt(0) - 97).toISOString(), end: at(0, id.charCodeAt(0) - 96).toISOString() });
+    const back = (by, logs) => ({ name: by + '.txt', mimeType: 'text/plain', buffer: Buffer.from(JSON.stringify({ app: 'anchorlog', format: 1, by, byName: by, at: new Date().toISOString(), logs, updates: [] })) });
+    await o.setInputFiles('#files', [back('SUP-07', [row('a', 'SUP-07', 'T1', 'P-1'), row('b', 'SUP-07', 'T3', 'P-2'), row('c', 'SUP-07', 'T2', 'P-2'), row('d', 'SUP-07', 'T9', 'P-1')]), back('SUP-20', [row('e', 'SUP-20', 'T3', 'P-2'), row('f', 'SUP-20', 'T4', 'P-1')]), back('SUP-99', [row('g', 'SUP-99', 'T1', 'P-1')])]); await o.waitForSelector('#grid tr');
+    const flags = await o.textContent('#outside'); ok('the office page flags exactly the hours outside control', /4 entries outside/.test(flags) && /T3.*Not their technician.*T2.*Not their project.*T9.*not in the lists.*SUP-99.*Supervisor is not in the lists/s.test(flags) && !/SUP-20/.test(flags), flags);
+    if (shots) { await o.evaluate(() => { document.getElementById('whoBox').open = false; }); await o.screenshot({ path: path.join(shots, 'office-check.png'), fullPage: true }); }
+    const book = await file(o, () => o.click('#book')); ok('and lists them in the Excel download', (await o.evaluate(async (b) => (await readXlsx(new Uint8Array(b).buffer)).find((s) => s.name === 'Outside control').rows.length, [...fs.readFileSync(book.path)])) === 5);
+    ok('the office page fits', await o.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await ctx.close();
   }
 
   let office = null;
@@ -458,7 +512,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
 
   const run = async (fn) => { try { await fn(); } catch (e) { ok(fn.name + ' finished', false, e.message.split('\n').slice(0, 3).join(' ')); } };
   const only = (process.argv[4] || '').split(',').filter(Boolean), pick = (fn) => !only.length || only.includes(fn.name); // optional: names of the groups to run
-  await Promise.all([journeys, stages, look, correcting, reports, lists, sending, account, dark, controls, failures, sizes, authenticator].filter(pick).map(run));
+  await Promise.all([journeys, stages, look, correcting, reports, lists, control, sending, account, dark, controls, failures, sizes, authenticator].filter(pick).map(run));
   if (pick(updates)) await run(updates); // on its own: it changes what the server sends
   ok('no page errors', !errors.length, errors.join(' | '));
   console.log(`\n${pass} passed, ${fail} failed`);

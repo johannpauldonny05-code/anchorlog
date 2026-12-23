@@ -1265,12 +1265,14 @@ function renderSetup() {
   document.querySelectorAll('[data-signed]').forEach((el) => el.classList.toggle('hide', !me));
 }
 function setupMsg(t, ok) { $('setupMsg').innerHTML = t ? '<div class="' + (ok ? 'ok' : 'err') + '" role="status">' + esc(t) + '</div>' : ''; if (t) $('setupMsg').scrollIntoView({ block: 'center' }); }
+// The sample supervisors' limits name sample people, so they must not carry over to a company's own lists.
+const unlimited = (sup) => Object.fromEntries(Object.entries(sup).map(([id, s]) => [id, { name: s.name, site: s.site }]));
 async function loadLists(file) {
   const out = await readListFile(file), kinds = Object.keys(LIST_NAMES).filter((k) => out[k]);
   if (!kinds.length) throw new Error('No list was found. The first row needs headings such as Employee ID and Name, or Project number and Client number. Download the template to see the layout.');
   const own = load(K.lists, null);
   // A list this file leaves out stays as it was, except that sample employees never mix with real projects.
-  const next = { at: new Date().toISOString(), sup: { ...(out.sup || SUP) }, emp: out.emp || EMP, prj: out.prj || PRJ, cli: out.cli || CLI };
+  const next = { at: new Date().toISOString(), sup: { ...(out.sup || (own ? SUP : unlimited(SUP))) }, emp: out.emp || EMP, prj: out.prj || PRJ, cli: out.cli || CLI };
   const limits = (sup) => Object.values(sup).some((s) => s.projects);
   if (out.sup) {
     if (own && limits(SUP) && !limits(out.sup)) throw new Error('Nothing was loaded. This file does not say which projects each supervisor controls. Ask the office for a new file.');
