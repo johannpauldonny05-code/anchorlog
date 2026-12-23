@@ -3,7 +3,7 @@
 let SUP, EMP, PRJ, CLI;
 
 // ---------- storage ----------
-const K = { pw: 'al.passwords', logs: 'al.logs', upd: 'al.updates', sess: 'al.session', lists: 'al.lists', drafts: 'al.drafts', sent: 'al.sent', throttle: 'al.throttle', tip: 'al.tip', look: 'al.look', auth: 'al.authenticator' };
+const K = { pw: 'al.passwords', logs: 'al.logs', upd: 'al.updates', sess: 'al.session', lists: 'al.lists', drafts: 'al.drafts', sent: 'al.sent', throttle: 'al.throttle', tip: 'al.tip', look: 'al.look', auth: 'al.authenticator', asks: 'al.requests' };
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
 // Losing an entry gets the full error screen. Losing a draft only gets a message, because it is saved on every key press.
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { if (k === K.logs || k === K.upd) showFault('storage'); else toast('Could not save on this phone. Its storage is full or blocked.'); return false; } };
@@ -14,6 +14,9 @@ useLists();
 const allLogs = () => load(K.logs, []);
 const liveLogs = () => allLogs().filter((l) => !l.void);
 const myLogs = () => liveLogs().filter((l) => l.by === me);
+// Admins are in the same list as supervisors, marked admin. They answer requests and log no hours.
+const isAdmin = (id = me) => !!(id && SUP[id] && SUP[id].admin);
+const anyAdmin = () => Object.values(SUP).some((x) => x.admin);
 
 // ---------- helpers ----------
 const $ = (id) => document.getElementById(id);
@@ -21,6 +24,8 @@ const localInput = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + 
 const parseLocal = (s) => { if (!s) return null; const d = new Date(s); return isNaN(d) ? null : d; };
 const todayKey = () => dayKey(new Date());
 const fmtDay = (d) => dayKey(d) === todayKey() ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+// The date itself, never "Today", for the questions and answers about when somebody worked.
+const fmtDate = (d) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const num = (v) => { const n = parseFloat(v); return isFinite(n) && n > 0 ? n : 0; };
 const supLabel = (id) => (SUP[id] ? SUP[id].name + ' (' + id + ')' : id);
 const prjName = (p) => (PRJ[p] ? PRJ[p].name : '');
@@ -52,7 +57,7 @@ function showFault(kind) {
   const f = FAULTS[kind];
   $('faultTitle').textContent = f.title; $('faultText').textContent = f.text; $('faultMain').textContent = f.main;
   $('faultMain').onclick = () => { if (f.reload) location.reload(); else $('fault').classList.add('hide'); };
-  $('faultBackup').classList.toggle('hide', !me);
+  $('faultBackup').classList.toggle('hide', !me || isAdmin());
   $('fault').classList.remove('hide'); $('faultTitle').focus(); buzz([40, 60, 40]);
 }
 $('faultBackup').onclick = () => sendFile('AnchorLog backup').catch(() => toast('Could not make the backup file.'));
@@ -79,7 +84,10 @@ function newRecord(pw) {
   return pbkdf2(pw, salt, PBKDF_ITER).then((h) => ({ v: 2, salt, iter: PBKDF_ITER, hash: h }));
 }
 
-const matches = async (id, pw, rec) => typeof rec === 'string' ? (await legacyHash(pw, id)) === rec : (await pbkdf2(pw, rec.salt, rec.iter)) === rec.hash;
+// The two test logins have a public password, and only while the made-up lists are in use.
+const testLogin = (id) => !load(K.lists, null) && Object.hasOwn(TEST_LOGINS, id) ? { test: TEST_LOGINS[id] } : null;
+const recordOf = (id) => load(K.pw, {})[id] || testLogin(id);
+const matches = async (id, pw, rec) => rec.test ? pw === rec.test : typeof rec === 'string' ? (await legacyHash(pw, id)) === rec : (await pbkdf2(pw, rec.salt, rec.iter)) === rec.hash;
 
 // ---------- hour entries: text and rules ----------
 function breakdownText(l) {
@@ -122,11 +130,14 @@ let passCode = null; // the authenticator code accepted while changing the passw
 // (s1, s2 and u1) get the new ones in their place. Whatever the person saved, corrected or removed is kept.
 function addSamples() {
   const fresh = !load(K.logs, null), old = (x) => x.sample && !x.changed && ['s1', 's2', 'u1'].includes(x.id);
-  if (load(K.lists, null) || !(fresh || allLogs().some(old))) return;
+  if (load(K.lists, null)) return;
+  // Phones that got their samples before the test supervisor existed receive only that supervisor's.
+  const few = !fresh && !allLogs().some(old), mine = (x) => !few || x.by === 'SUP-01';
+  if (few && !(allLogs().some((l) => l.sample) && !allLogs().some((l) => l.by === 'SUP-01'))) return;
   const s = sampleRecords(new Date()), logs = allLogs().filter((l) => !old(l)), ups = load(K.upd, []).filter((u) => !old(u));
   const free = (l) => !logs.some((x) => !x.void && x.empId === l.empId && x.start < l.end && x.end > l.start);
   // A full phone goes on without samples; nothing the person entered is touched.
-  try { localStorage.setItem(K.logs, JSON.stringify(s.logs.filter(free).concat(logs))); localStorage.setItem(K.upd, JSON.stringify(s.updates.concat(ups))); } catch (e) {}
+  try { localStorage.setItem(K.logs, JSON.stringify(s.logs.filter(mine).filter(free).concat(logs))); localStorage.setItem(K.upd, JSON.stringify(s.updates.filter(mine).concat(ups))); } catch (e) {}
 }
 addSamples();
 
@@ -136,10 +147,12 @@ const SK_MS = 300;
 const skRow = () => '<div class="entry" aria-hidden="true" style="padding:12px 0"><span class="sk" style="width:55%;height:18px"></span><span class="sk" style="width:75%"></span><span class="sk"></span></div>';
 const skRows = (n) => Array.from({ length: n }, skRow).join('');
 const SKELETONS = { home: { crew: () => skRows(2) }, records: { recList: () => skRows(4) } };
-const RENDER = { home: () => renderHome(), log: () => renderLog(), bulk: () => renderBulk(), update: () => renderUpd(), records: () => renderRecords(), setup: () => renderSetup(), pass: () => renderPass(), auth: () => startAuth() };
-const TABS = ['home', 'records', 'setup'], ORDER = ['login', 'home', 'records', 'setup'];
+const RENDER = { home: () => renderHome(), log: () => renderLog(), bulk: () => renderBulk(), update: () => renderUpd(), records: () => renderRecords(), setup: () => renderSetup(), pass: () => renderPass(), auth: () => startAuth(), approve: () => renderApprove(), asks: () => renderAsks(), ask: () => renderAsk() };
+const TABS = ['home', 'records', 'approve', 'asks', 'setup'], ORDER = ['login', 'home', 'approve', 'records', 'asks', 'setup'];
+const ADMIN_SCREENS = ['login', 'approve', 'asks', 'ask', 'setup', 'pass', 'passok', 'auth'];
 let loadToken = 0, screen = '';
 function go(name) {
+  if (isAdmin() ? !ADMIN_SCREENS.includes(name) : name === 'approve') name = rootScreen(); // each role has its own first screen
   if (editing && name !== 'log') { resetLog(); restoreDraft('log'); } // leaving a correction drops it
   if (updEditing && name !== 'update') { resetUpd(); restoreDraft('upd'); }
   if (name !== 'auth') { au = null; $('authForm').innerHTML = ''; } // forget a half-finished authenticator setup, and the password typed for it
@@ -152,7 +165,8 @@ function go(name) {
   if (ORDER.includes(name) && (!ORDER.includes(from) || ORDER.indexOf(name) < ORDER.indexOf(from))) scr.classList.add('from-left');
   document.body.dataset.screen = name;
   $('tabbar').classList.toggle('hide', !me || !TABS.includes(name));
-  $('tabbar').querySelectorAll('[data-go]').forEach((b) => { if (b.dataset.go === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  const tab = name === 'asks' && !isAdmin() ? 'records' : name;
+  $('tabbar').querySelectorAll('[data-go]').forEach((b) => { b.classList.toggle('hide', !!b.dataset.role && (b.dataset.role === 'admin') !== isAdmin()); if (b.dataset.go === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   trackBack(name);
   window.scrollTo(0, 0);
   if (!RENDER[name]) return;
@@ -172,7 +186,7 @@ function go(name) {
 // The phone's own back button or swipe goes back one question, then to the first screen, instead of closing the app.
 // history.state.deep counts how many steps away from the first screen we are.
 let skipPop = false;
-const rootScreen = () => me ? 'home' : 'login';
+const rootScreen = () => !me ? 'login' : isAdmin() ? 'approve' : 'home';
 const depth = () => (history.state && history.state.deep) || 0;
 const deeper = () => history.pushState({ deep: depth() + 1 }, '');
 function trackBack(name) {
@@ -182,7 +196,7 @@ addEventListener('popstate', () => {
   if (skipPop) { skipPop = false; return; }
   if ($('sheet').open) { $('sheet').close(); deeper(); return; } // back only closes the panel
   const k = KIND[screen];
-  if (k && depth() && (WIZ[k].at > 0 || WIZ[k].ret)) wizBack(k); else if (screen === 'pass') go('setup'); else if (screen === 'auth') authBack(); else if (screen !== rootScreen()) go(rootScreen());
+  if (k && depth() && (WIZ[k].at > 0 || WIZ[k].ret)) wizBack(k); else if (screen === 'pass') go('setup'); else if (screen === 'auth') authBack(); else if (screen === 'ask') askBack(); else if (screen !== rootScreen()) go(rootScreen());
 });
 
 // ---------- one question at a time ----------
@@ -305,7 +319,7 @@ function setMode(m) {
   $('codeStep').classList.add('hide'); $('pwStep').classList.remove('hide');
   const c = m === 'create';
   $('loginTitle').textContent = c ? 'Create your password' : 'Sign in';
-  $('loginIntro').textContent = c ? 'First time on this phone? Enter your supervisor ID and choose a password.' : 'Use your supervisor ID and the password you created.';
+  $('loginIntro').textContent = c ? 'First time on this phone? Enter your ID and choose a password.' : 'Use your ID and the password you created.';
   $('pwLabel').textContent = c ? 'New password' : 'Password';
   $('pw').autocomplete = c ? 'new-password' : 'current-password';
   $('pw2Wrap').classList.toggle('hide', !c);
@@ -349,7 +363,7 @@ function recordFail(id) {
   t[id] = s; save(THROTTLE_KEY, t);
 }
 function clearFails(id) { const t = load(THROTTLE_KEY, {}); delete t[id]; save(THROTTLE_KEY, t); }
-const normId = (v) => v.trim().toUpperCase().replace(/^SUP(\d)/, 'SUP-$1');
+const normId = (v) => v.trim().toUpperCase().replace(/^(SUP|ADMIN)(\d)/, '$1-$2');
 $('loginForm').onsubmit = async (e) => {
   e.preventDefault();
   if (waiting) { codeLogin(); return; }
@@ -359,14 +373,14 @@ $('loginForm').onsubmit = async (e) => {
     if (mode === 'create') {
       if (!SUP[id]) { msg('Supervisor ID not found.' + (load(K.lists, null) ? ' Ask the office to add you to the supervisor list.' : ' Demo IDs are SUP-07, SUP-12 and SUP-15.')); return; }
       const pws = load(K.pw, {});
-      if (pws[id]) { msg(id + ' already has a password on this phone. Sign in instead.'); return; }
+      if (recordOf(id)) { msg(id + ' already has a password on this phone. Sign in instead.'); return; }
       if (pw.length < 10) { msg('Password must be at least 10 characters.'); return; }
       if (pw !== $('pw2').value) { msg('The two passwords do not match.'); return; }
       pws[id] = await newRecord(pw); save(K.pw, pws);
     } else {
       const st = throttleOf(id);
       if (st.until > Date.now()) { msg(lockText(st.until - Date.now())); showLock(id); return; }
-      const pws = load(K.pw, {}), rec = SUP[id] ? pws[id] : null;
+      const pws = load(K.pw, {}), rec = SUP[id] ? recordOf(id) : null;
       // Same message for unknown ID, missing password and wrong password: no account enumeration.
       if (!rec) { wrongLogin(id); return; }
       if (!(await matches(id, pw, rec))) { wrongLogin(id); return; }
@@ -396,6 +410,11 @@ async function codeLogin() {
   } catch (err) { if (waiting === mine) msg(err.message || 'That did not work. Please try again.'); }
   finally { $('codeBtn').disabled = false; }
 }
+// The test logins are one tap, because trying out approvals means switching between them often.
+$('testLogins').onclick = (e) => {
+  const b = e.target.closest('[data-test]'); if (!b) return;
+  setMode('signin'); $('supId').value = b.dataset.test; $('pw').value = TEST_LOGINS[b.dataset.test]; $('loginForm').requestSubmit();
+};
 $('codeBack').onclick = () => setMode('signin');
 function signedIn(id) {
   me = id;
@@ -419,6 +438,7 @@ function renderHome() {
   $('crew').innerHTML = logs.map((l) => entryHtml(l, true)).join('');
   const up = load(K.upd, []).filter((u) => u.by === me && u.date === todayKey()).pop();
   $('hUpd').textContent = up ? 'Done today' : 'Not done today';
+  renderAskLink();
   const n = unsent().length;
   $('hSend').innerHTML = '<span>Send ' + plural(n, 'record') + ' to the office</span>' + ARROW; $('hSend').classList.toggle('hide', !n);
   installTip();
@@ -474,7 +494,8 @@ function pickEmp(id) {
 }
 function fillProjects() {
   const e = sel && emp(sel);
-  const ids = e ? projectsOf(e) : [];
+  const ids = e ? [...projectsOf(e)] : [], was = editing && allLogs().find((l) => l.id === editing);
+  if (was && was.empId === sel && PRJ[was.project] && !ids.includes(was.project)) ids.push(was.project); // a replacement worker, logged on a project that is not theirs
   const cur = $('project').value;
   $('project').innerHTML = '<option value="">' + (e ? 'Select project' : 'Select an employee first') + '</option>' + ids.map((p) => '<option value="' + esc(p) + '">' + esc(both(p, prjName(p))) + '</option>').join('');
   $('project').disabled = !e;
@@ -523,7 +544,7 @@ function check() {
   else if (d > 24) need('when', 'A shift must be under 24 hours');
   else problems.push(...splitProblems(d, split, ot));
   const a = parseLocal($('start').value), b = parseLocal($('end').value);
-  if (d > 0 && startsLate(a)) need('when', LATE);
+  const wrongDay = a && dayProblem(a, editDay()); if (wrongDay) need('when', wrongDay);
   const clash = sel && clashOf(sel, { a, b, d }, liveLogs(), editing);
   if (clash) need('when', 'This time is already logged');
   if (!$('project').value) need('project', 'Choose a project');
@@ -531,7 +552,12 @@ function check() {
   return { d, split, ot, sum, problems, clash };
 }
 const LATE = 'The start can\'t be after today';
-const startsLate = (a) => dayKey(a) > todayKey();
+// How many days back hours can be logged. 1 means today and the day before.
+const DAYS_BACK = 1;
+const daysAgo = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return d; };
+// keep: the day a corrected entry already has, which stays allowed however old it is.
+const dayProblem = (a, keep) => dayKey(a) > todayKey() ? LATE : dayKey(a) < dayKey(daysAgo(DAYS_BACK)) && dayKey(a) !== keep ? 'Choose the date' : '';
+const editDay = () => { const l = editing && allLogs().find((x) => x.id === editing); return l ? dayKey(new Date(l.start)) : ''; };
 const listText = (problems) => problems.map((p) => p.t).join('. ') + '.';
 function putRest(input, c) { input.value = round2(num(input.value) + c.d - c.sum); input.dispatchEvent(new Event('input', { bubbles: true })); }
 // Updates the rope, the running total and the "put the rest here" labels of one set of hours.
@@ -568,17 +594,20 @@ document.addEventListener('click', (e) => {
 });
 $('split').innerHTML = hoursHtml(Object.fromEntries([...CATS.map((c) => c.k), 'ot'].map((k) => [k, ''])), true);
 // The big times and dates are text; the phone's own date and time picker sits invisibly on top.
+const pairOf = (i) => { const own = i.closest('[data-own]'); return own ? ['start', 'end'].map((k) => own.querySelector('[data-f=' + k + ']')) : i.closest('#bulkForm') ? [$('bStart'), $('bEnd')] : [$('start'), $('end')]; };
+const nextDay = (i, d) => { const [s, e] = pairOf(i), a = parseLocal(s.value); return i === e && a && dayKey(d) > dayKey(a); };
 function paintTiles() {
   document.querySelectorAll('.tile').forEach((t) => {
     const i = t.querySelector('input'), d = i.type === 'time' ? null : parseLocal(i.value);
     t.querySelector('b').textContent = i.type === 'time' ? i.value || '--:--' : d ? fmtT(d) : '--:--';
-    if (t.querySelector('em')) t.querySelector('em').textContent = d ? fmtDay(d) : 'Pick a time';
+    if (t.querySelector('em')) t.querySelector('em').textContent = d ? (nextDay(i, d) ? 'Next day, ' : '') + fmtDate(d) : 'Pick a time';
   });
 }
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('.tile'); if (t && matchMedia('(hover: hover)').matches) { try { t.querySelector('input').showPicker(); } catch (err) {} }
+  const t = e.target.closest('label.tile'); if (t && matchMedia('(hover: hover)').matches) { try { t.querySelector('input').showPicker(); } catch (err) {} }
   const s = e.target.closest('[data-step]'); if (!s) return;
-  const i = s.parentNode.querySelector('input'), by = +s.dataset.step, own = s.closest('[data-own]');
+  const i = s.parentNode.querySelector('input'), by = +s.dataset.step * (s.parentNode.querySelector('[data-f=ot]') ? 0.5 : 1), // overtime goes in half hours
+    own = s.closest('[data-own]');
   let add = by;
   if (by > 0 && CATS.some((c) => c.k === i.dataset.f)) { // finish on the exact total, e.g. a last half hour
     const c = own ? personHours(own.dataset.own) : s.closest('#bHours') ? hoursOf(groupHours()) : check(), left = round2(c.d - c.sum);
@@ -586,7 +615,7 @@ document.addEventListener('click', (e) => {
   }
   i.value = round2(Math.max(0, num(i.value) + add)) || ''; i.dispatchEvent(new Event('input', { bubbles: true }));
 });
-const spanText = (a, b) => fmtDay(a) + ', ' + fmtT(a) + ' to ' + (dayKey(a) === dayKey(b) ? '' : fmtDay(b) + ' ') + fmtT(b);
+const spanText = (a, b) => fmtDate(a) + ', ' + fmtT(a) + ' to ' + (dayKey(a) === dayKey(b) ? '' : fmtDate(b) + ' ') + fmtT(b);
 const workText = (split) => CATS.filter((c) => split[c.k] > 0).map((c) => c.label + ' ' + fmtH(split[c.k])).join(', ') || 'Not chosen';
 function renderLog() {
   renderSearch();
@@ -602,7 +631,7 @@ function renderLog() {
   $('clientWrap').classList.toggle('hide', !$('project').value);
   $('lCheck').innerHTML = '<p class="sumup"><strong>' + (c.d > 0 ? fmtH(c.d) : '–') + '</strong></p>' + ropeHtml({ v: 2, ...c.split, ot: c.ot }) + answerHtml('log', 'who', 'Person', e ? e.name : 'Not chosen') + answerHtml('log', 'project', 'Project', prjName($('project').value) || $('project').value || 'Not chosen', $('client').value && 'Client: ' + (cliName($('client').value) || $('client').value)) + answerHtml('log', 'when', 'Time', a && b ? spanText(a, b) : 'Not set') + answerHtml('log', 'work', 'Work', workText(c.split)) + answerHtml('log', 'ot', 'Overtime', c.ot ? fmtH(c.ot) : 'No');
   $('t-log').textContent = editing ? 'Change entry' : 'Log hours';
-  $('submitLog').textContent = editing ? 'Save change' : 'Submit hours';
+  $('submitLog').textContent = editing ? 'Send for approval' : 'Submit hours';
   showWhen('start', 'end', 'logWhen'); showDraftNote('log');
   if (!editing && (sel || c.sum > 0 || $('remarks').value.trim())) saveDraft('log');
   wizPaint('log', c.problems);
@@ -611,12 +640,14 @@ $('split').onclick = (e) => { const b = e.target.closest('[data-fill]'); if (b) 
 const CHEV = '<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>';
 // One entry: name, times and rope; a tap opens the rest. bar replaces the plain rope, for the day's clock.
 function entryHtml(l, actions, bar, byDate) {
+  const ask = actions === true ? Approvals.latestFor(requests(), l.id) : null, waits = ask && ask.status === 'waiting';
   const e = emp(l.empId) || { name: l.empId, level: '' }, s = new Date(l.start), en = new Date(l.end), tot = entryHours(l), id = esc(l.id);
-  return '<details class="entry" data-entry="' + id + '"' + (opened === l.id ? ' open' : '') + '><summary><span class="line">' + (byDate ? '' : levelTag(e)) + '<span class="grow"><strong>' + (byDate ? fmtDay(s) : esc(e.name)) + '</strong><span class="meta">' + (bar || byDate ? '' : fmtDay(s) + ' ') + fmtT(s) + '–' + fmtT(en) + ' · ' + esc(l.project) + '</span></span><span class="h">' + fmtH(tot) + '</span>' + CHEV + '</span>' + (bar || ropeHtml(l, 'solo', 'width:' + Math.min(100, Math.max(8, tot / 12 * 100)) + '%')) + '</summary>' +
+  return '<details class="entry" data-entry="' + id + '"' + (opened === l.id ? ' open' : '') + '><summary><span class="line">' + (byDate ? '' : levelTag(e)) + '<span class="grow"><strong>' + (byDate ? fmtDay(s) : esc(e.name)) + '</strong><span class="meta">' + (bar || byDate ? '' : fmtDay(s) + ' ') + fmtT(s) + '–' + fmtT(en) + ' · ' + esc(l.project) + '</span>' + (waits ? '<span class="tag wait">Waiting for approval</span>' : '') + '</span><span class="h">' + fmtH(tot) + '</span>' + CHEV + '</span>' + (bar || ropeHtml(l, 'solo', 'width:' + Math.min(100, Math.max(8, tot / 12 * 100)) + '%')) + '</summary>' +
     '<div class="more"><div class="keys">' + (l.v === 2 ? keyHtml(l) : esc(breakdownText(l))) + '</div>' +
     '<span class="meta">' + esc(l.empId) + ' · ' + esc(both(l.project, prjName(l.project))) + ' · ' + esc(both(l.client, cliName(l.client))) + '</span>' + (l.remarks ? '<q>' + esc(l.remarks) + '</q>' : '') +
-    '<span class="meta">Logged by ' + esc(SUP[l.by] ? supLabel(l.by) : l.by) + (l.sample ? ' · sample' : '') + (l.changed && !l.void ? '<br>Corrected ' + stamp(l.changed) : '') + (l.void ? '<br>Removed ' + stamp(l.void.at) + (l.void.why ? ': ' + esc(l.void.why) : '') : '') + '</span>' +
-    (actions !== true ? '' : '<div class="acts">' + (l.void ? '<button type="button" class="btn ghost small" data-act="restore" data-id="' + id + '">Put back</button>' : '<button type="button" class="btn ghost small" data-act="edit" data-id="' + id + '" aria-label="Change entry for ' + esc(e.name) + '">Change</button><button type="button" class="btn ghost small danger" data-act="remove" data-id="' + id + '" aria-label="Remove entry for ' + esc(e.name) + '">Remove</button>') + '</div>') + '</div></details>';
+    '<span class="meta">Logged by ' + esc(SUP[l.by] ? supLabel(l.by) : l.by) + (l.sample ? ' · sample' : '') + (l.changed && !l.void ? '<br>Corrected ' + stamp(l.changed) : '') + (l.void ? '<br>Removed ' + stamp(l.void.at) + (l.void.why ? ': ' + esc(l.void.why) : '') : '') + (l.ok ? '<br>Approved by ' + esc(l.ok.byName || l.ok.by) : '') + '</span>' +
+    (ask && ask.status === 'no' ? '<p class="err">Admin said no: ' + esc(ask.answer.why) + '</p>' : '') +
+    (actions !== true ? '' : '<div class="acts">' + (waits ? '<button type="button" class="btn ghost small" data-ask="' + esc(ask.id) + '">See the request</button>' : l.void ? '<button type="button" class="btn ghost small" data-act="restore" data-id="' + id + '">Put back</button>' : '<button type="button" class="btn ghost small" data-act="edit" data-id="' + id + '" aria-label="Change entry for ' + esc(e.name) + '">Change</button><button type="button" class="btn ghost small danger" data-act="remove" data-id="' + id + '" aria-label="Remove entry for ' + esc(e.name) + '">Remove</button>') + '</div>') + '</div></details>';
 }
 // Remembers which entry is open, and keeps one open at a time.
 document.addEventListener('toggle', (e) => {
@@ -633,105 +664,282 @@ $('logForm').onsubmit = (e) => {
   e.preventDefault();
   const c = check();
   if (c.problems.length) { $('logErr').textContent = listText(c.problems); $('logErr').classList.remove('hide'); return; }
-  const old = editing && allLogs().find((l) => l.id === editing && l.by === me);
-  let entry = { v: 2, id: newId('L'), empId: sel, project: $('project').value, client: $('client').value, by: me, start: parseLocal($('start').value).toISOString(), end: parseLocal($('end').value).toISOString(), ...c.split, ot: c.ot, remarks: $('remarks').value.trim().slice(0, 500), at: new Date().toISOString() };
-  if (old) entry = { ...entry, id: old.id, at: old.at, changed: entry.at, was: pastOf(old) };
-  if (!save(K.logs, old ? allLogs().map((l) => l.id === old.id && l.by === me ? entry : l) : allLogs().concat(entry))) return;
-  $('t-logok').textContent = old ? 'Entry corrected' : 'Hours logged';
+  const values = { v: 2, empId: sel, project: $('project').value, client: $('client').value, start: parseLocal($('start').value).toISOString(), end: parseLocal($('end').value).toISOString(), ...c.split, ot: c.ot, remarks: $('remarks').value.trim().slice(0, 500) };
+  if (editing) { askChange(values); return; } // a saved entry only changes after an admin says yes
+  const entry = { ...values, id: newId('L'), by: me, at: new Date().toISOString() };
+  if (!save(K.logs, allLogs().concat(entry))) return;
   const e2 = emp(entry.empId), s = new Date(entry.start), en = new Date(entry.end);
   $('logOkWho').textContent = e2.name + ', ' + fmtH(c.sum); $('logOkRope').innerHTML = ropeHtml(entry);
-  const rows = [['Time', fmtDay(s) + ' ' + fmtT(s) + ' to ' + (dayKey(s) === dayKey(en) ? '' : fmtDay(en) + ' ') + fmtT(en)], ['Work', breakdownText(entry)], ['Project', both(entry.project, prjName(entry.project))], ['Client', both(entry.client, cliName(entry.client))]];
+  const rows = [['Time', spanText(s, en)], ['Work', breakdownText(entry)], ['Project', both(entry.project, prjName(entry.project))], ['Client', both(entry.client, cliName(entry.client))]];
   if (entry.remarks) rows.push(['Remarks', entry.remarks]);
   rows.push(['Logged by', supLabel(me)]);
   $('logOkList').innerHTML = rows.map(([k, v]) => '<div><span>' + esc(k) + '</span><span>' + esc(v) + '</span></div>').join('');
   buzz(30);
-  if (!old) clearDraft('log');
-  resetLog(); if (old) restoreDraft('log');
+  clearDraft('log'); resetLog();
   go('logok');
 };
 
-// ---------- correcting and removing entries ----------
+// ---------- asking for a change ----------
+// Saved hours never change here. Change, Remove and Put back each send a request with a reason (see approvals.js).
 const stamp = (iso) => { const d = new Date(iso); return fmtDay(d) + ' ' + fmtT(d); };
-const pastOf = (l) => { const { was, ...before } = l; return [...(was || []), before].slice(-20); };
-function changeLog(id, fn) { return save(K.logs, allLogs().map((l) => l.id === id && l.by === me ? fn(l) : l)); }
+const requests = () => load(K.asks, []);
+// The only three places that write requests, so the office server can take them over later.
+async function sendRequest(r) {
+  if (Approvals.waitingFor(requests(), r.logId)) throw new Error('This entry already waits for approval.');
+  return save(K.asks, requests().concat(r));
+}
+async function cancelRequest(id) { return save(K.asks, requests().map((r) => r.id === id && r.by === me && r.status === 'waiting' ? { ...r, status: 'cancelled' } : r)); }
+async function answerRequest(id, yes, why) {
+  const r = requests().find((x) => x.id === id), before = allLogs();
+  if (!isAdmin() || !r || r.status !== 'waiting') throw new Error('This request was already answered.');
+  const answer = { by: me, byName: SUP[me].name, at: new Date().toISOString(), why };
+  if (yes) {
+    const p = askProblem(r); if (p) throw new Error(p);
+    if (!save(K.logs, before.map((l) => l.id === r.logId && l.by === r.by ? Approvals.apply(l, r, answer) : l))) return false;
+  }
+  if (save(K.asks, requests().map((x) => x.id === id ? { ...x, status: yes ? 'yes' : 'no', answer } : x))) return true;
+  if (yes) save(K.logs, before); // never a changed entry with an unanswered request
+  return false;
+}
+// Why an admin can't say yes, or ''.
+function askProblem(r) {
+  const log = allLogs().find((l) => l.id === r.logId && l.by === r.by), w = Approvals.wanted(r);
+  if (Approvals.isStale(r, log)) return 'This entry was changed after the request. Say no, so the supervisor can ask again.';
+  const clash = w && clashOf(w.empId, { a: new Date(w.start), b: new Date(w.end), d: entryHours(w) }, liveLogs(), r.logId);
+  return clash ? 'You can\'t approve this. ' + clashText(clash) + '.' : '';
+}
 function editEntry(id) {
-  const l = myLogs().find((x) => x.id === id); if (!l) return;
+  const l = myLogs().find((x) => x.id === id); if (!l || Approvals.waitingFor(requests(), id)) return;
   if (!emp(l.empId)) { toast(l.empId + ' is no longer in the employee list.'); return; }
   resetLog(); editing = id;
   pickEmp(l.empId);
   $('start').value = localInput(new Date(l.start)); $('end').value = localInput(new Date(l.end));
   CATS.forEach((c) => { $(c.k).value = l.v === 2 && l[c.k] ? l[c.k] : ''; });
   $('ot').value = l.ot || ''; $('remarks').value = l.remarks || ''; $('rc').textContent = $('remarks').value.length + ' / 500 characters';
-  $('project').value = projectsOf(emp(l.empId)).includes(l.project) ? l.project : ''; fillClients();
+  $('project').value = PRJ[l.project] ? l.project : ''; fillClients();
   if ($('project').value && PRJ[l.project].clients.includes(l.client)) $('client').value = l.client;
   go('log');
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
-  const id = b.dataset.id, now = new Date().toISOString();
-  if (b.dataset.act === 'edit') { editEntry(id); return; }
-  if (b.dataset.act === 'remove') { askRemove(id); return; }
-  if (b.dataset.act === 'void') {
-    const why = $('why').value.trim(); $('sheet').close();
-    if (!changeLog(id, (l) => ({ ...l, changed: now, void: { at: now, why }, was: pastOf(l) }))) return;
-    toast('Entry removed.', { label: 'Undo', run: () => putBack(id) });
-  }
-  if (b.dataset.act === 'restore') { putBack(id); return; }
-  RENDER[screen]();
+  const id = b.dataset.id;
+  if (b.dataset.act === 'edit') editEntry(id); else if (b.dataset.act === 'remove') askRemove(id); else if (b.dataset.act === 'restore') askRestore(id);
 });
-function putBack(id) {
-  const l = allLogs().find((x) => x.id === id && x.by === me), clash = l && clashOf(l.empId, { a: new Date(l.start), b: new Date(l.end), d: entryHours(l) }, liveLogs());
-  if (clash) { toast('Not put back. ' + clashText(clash) + '.'); return; }
-  changeLog(id, (x) => { const { void: gone, ...rest } = x; return { ...rest, changed: new Date().toISOString(), was: pastOf(x) }; });
-  if (RENDER[screen]) RENDER[screen]();
-}
 
 // ---------- the panel that slides up from the bottom ----------
-function askRemove(id) {
-  const l = allLogs().find((x) => x.id === id), e = emp(l.empId) || { name: l.empId }, s = new Date(l.start);
-  $('sheetBody').innerHTML = '<h2 id="sheetTitle">Remove this entry?</h2><p>' + esc(e.name) + ', ' + fmtDay(s) + ' ' + fmtT(s) + '–' + fmtT(new Date(l.end)) + ', ' + fmtH(entryHours(l)) + '. You can put it back later.</p>' +
-    '<label for="why">Why? The office will see this.</label><div class="chips">' + ['Logged by mistake', 'Wrong person', 'Logged twice'].map((t) => '<button type="button" class="chip" data-why="' + t + '">' + t + '</button>').join('') + '</div><input type="text" id="why" maxlength="200" placeholder="Or type a reason" autocomplete="off">' +
-    '<div class="two"><button type="button" class="btn ghost" data-close>Keep</button><button type="button" class="btn danger" data-act="void" data-id="' + esc(id) + '">Remove</button></div>';
-  $('sheet').showModal();
+// Asks for a reason, then runs send(reason). The button waits until there is one.
+let onReason = null;
+function askReason({ title, text, label, chips, button, danger, back }, send) {
+  $('sheetBody').innerHTML = '<h2 id="sheetTitle">' + title + '</h2>' + (text ? '<p>' + esc(text) + '</p>' : '') +
+    '<label for="why">' + label + '</label><div class="chips">' + chips.map((t) => '<button type="button" class="chip" data-why="' + t + '">' + t + '</button>').join('') + '</div><input type="text" id="why" maxlength="200" placeholder="Or type a reason" autocomplete="off">' +
+    '<div class="err hide" id="whyErr" role="alert"></div><div class="stack"><button type="button" class="btn' + (danger ? ' danger' : '') + '" id="whySend" disabled>' + button + '</button><button type="button" class="btn ghost" data-close>' + back + '</button></div>';
+  onReason = send; $('sheet').showModal();
 }
+const aboutEntry = (l) => (emp(l.empId) || { name: l.empId }).name + ', ' + spanText(new Date(l.start), new Date(l.end)) + ', ' + fmtH(entryHours(l)) + '.';
+async function ask(kind, log, why, next) {
+  if (!await sendRequest(Approvals.make(kind, log, { id: newId('R'), by: me, at: new Date().toISOString(), why, next }))) return;
+  $('sheet').close(); buzz(30);
+  $('askOkText').textContent = { change: 'The hours stay as they are until an admin says yes.', remove: 'The entry stays until an admin says yes.', restore: 'The entry stays out until an admin says yes.' }[kind];
+  $('askOkHint').textContent = ADMIN_HERE();
+  go('askok');
+}
+const ADMIN_HERE = () => anyAdmin() ? 'For now, the admin has to sign in on this same phone to answer.' : 'There is no admin in your company lists yet. Ask the office to add one.';
+function askChange(next) {
+  const old = allLogs().find((l) => l.id === editing && l.by === me); if (!old) return;
+  if (!changesHtml(old, next)) { $('logErr').textContent = 'You have not changed anything yet.'; $('logErr').classList.remove('hide'); shake($('logErr')); return; }
+  $('logErr').classList.add('hide');
+  askReason({ title: 'Why change it?', label: 'The admin will read this.', chips: ['Wrong time', 'Wrong hours', 'Wrong person', 'Wrong project'], button: 'Send for approval', back: 'Go back' }, (why) => ask('change', old, why, next));
+}
+function askRemove(id) {
+  const l = myLogs().find((x) => x.id === id); if (!l) return;
+  askReason({ title: 'Remove this entry?', text: aboutEntry(l), label: 'Why? The admin will read this.', chips: ['Logged by mistake', 'Wrong person', 'Logged twice'], button: 'Send for approval', danger: true, back: 'Keep the entry' }, (why) => ask('remove', l, why));
+}
+function askRestore(id) {
+  const l = allLogs().find((x) => x.id === id && x.by === me && x.void); if (!l) return;
+  const clash = clashOf(l.empId, { a: new Date(l.start), b: new Date(l.end), d: entryHours(l) }, liveLogs());
+  if (clash) { toast('Can\'t put it back. ' + clashText(clash) + '.'); return; }
+  askReason({ title: 'Put this entry back?', text: aboutEntry(l), label: 'Why? The admin will read this.', chips: ['Removed by mistake', 'They did work'], button: 'Send for approval', back: 'Leave it out' }, (why) => ask('restore', l, why));
+}
+const whyReady = () => { if ($('whySend')) $('whySend').disabled = !$('why').value.trim(); };
+$('sheet').addEventListener('input', whyReady);
+$('sheet').addEventListener('click', async (e) => {
+  if (e.target.id !== 'whySend') return;
+  e.target.disabled = true;
+  try { await onReason($('why').value.trim()); } catch (err) { $('whyErr').textContent = err.message; $('whyErr').classList.remove('hide'); }
+  whyReady();
+});
 $('sheet').addEventListener('click', (e) => {
   if (e.target === $('sheet') || e.target.closest('[data-close]')) $('sheet').close(); // outside the panel, or Keep
   const w = e.target.closest('[data-why]'); if (w) $('why').value = w.dataset.why;
   $('sheet').querySelectorAll('[data-why]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.why === $('why').value));
+  if (w) whyReady();
 });
 
+// ---------- requests: the supervisor's list, and the admin's screens ----------
+const ASK_KIND = { change: 'Change', remove: 'Remove', restore: 'Put back' };
+const ASK_STATE = { waiting: ['wait', 'Waiting'], yes: ['yes', 'Approved'], no: ['no', 'Not approved'], cancelled: ['', 'Cancelled'] };
+const askTag = (r) => '<span class="tag ' + ASK_STATE[r.status][0] + '">' + ASK_STATE[r.status][1] + '</span>';
+const newestFirst = (list) => list.slice().sort((a, b) => b.at.localeCompare(a.at));
+const supName = (id) => SUP[id] ? SUP[id].name : id;
+let askId = null, askFrom = 'home';
+const askRow = (r) => '<button type="button" class="answer askrow" data-ask="' + esc(r.id) + '"><span class="grow"><small>' + ASK_KIND[r.kind] + ' · ' + (isAdmin() ? esc(supName(r.by)) + ' · ' : '') + stamp(r.at) + '</small><strong>' + esc((emp(r.before.empId) || { name: r.before.empId }).name) + '</strong><small>' + esc(r.why) + '</small></span>' + (isAdmin() && r.status === 'waiting' ? '' : askTag(r)) + ARROW + '</button>';
+// Only what is different, the old value above the new one. Empty when nothing is.
+function changesHtml(a, b) {
+  const h = (x) => x ? fmtH(x) : 'None', time = (l) => spanText(new Date(l.start), new Date(l.end)), rows = [
+    ['Person', (emp(a.empId) || { name: a.empId }).name, (emp(b.empId) || { name: b.empId }).name], ['Project', both(a.project, prjName(a.project)), both(b.project, prjName(b.project))], ['Client', both(a.client, cliName(a.client)), both(b.client, cliName(b.client))],
+    ['Time', time(a), time(b)], ['Total hours', fmtH(entryHours(a)), fmtH(entryHours(b))], ...(a.v === 2 ? CATS.map((c) => [c.label, h(a[c.k]), h(b[c.k])]) : [['Work', breakdownText(a), breakdownText(b)]]), ['Overtime', h(a.ot), h(b.ot)], ['Note', a.remarks || 'None', b.remarks || 'None']];
+  return rows.filter(([, x, y]) => x !== y).map(([k, x, y]) => '<div><small>' + k + '</small><s>' + esc(x) + '</s><strong>' + esc(y) + '</strong></div>').join('');
+}
+// On the supervisor's first screen, only when there is something to say.
+function renderAskLink() {
+  const mine = requests().filter((r) => r.by === me), news = mine.filter((r) => r.answer && !r.read).length, wait = mine.filter((r) => r.status === 'waiting').length;
+  $('hAsk').innerHTML = '<span>' + (news ? 'The admin answered ' + plural(news, 'request') : plural(wait, 'request') + ' waiting for approval') + '</span>' + ARROW;
+  $('hAsk').classList.toggle('hide', !news && !wait); $('hAsk').classList.toggle('news', !!news);
+}
+function renderApprove() {
+  const list = requests().filter((r) => r.status === 'waiting').sort((a, b) => a.at.localeCompare(b.at)); // who asked first comes first
+  $('apWho').textContent = SUP[me].name;
+  $('t-approve').textContent = list.length ? plural(list.length, 'request') + ' to check' : 'Nothing to check';
+  $('approveList').innerHTML = list.map(askRow).join('') || emptyHtml('All done', 'When a supervisor asks to change or remove hours, it shows here.');
+}
+function renderAsks() {
+  const admin = isAdmin(), list = newestFirst(requests().filter((r) => admin ? r.answer : r.by === me));
+  $('asksBack').classList.toggle('hide', admin); $('asksHead').classList.toggle('formhead', !admin);
+  $('t-asks').textContent = admin ? 'Answered' : 'My requests';
+  $('asksList').innerHTML = list.map(askRow).join('') || emptyHtml('Nothing here yet', admin ? 'Requests you answer are kept here.' : 'When you ask to change or remove hours, it shows here.');
+  if (!admin && list.some((r) => r.answer && !r.read)) save(K.asks, requests().map((r) => r.by === me && r.answer ? { ...r, read: true } : r));
+}
+function renderAsk() {
+  const r = requests().find((x) => x.id === askId && (isAdmin() || x.by === me)); if (!r) { askBack(); return; }
+  const open = r.status === 'waiting', decide = open && isAdmin(), l = r.before, e = emp(l.empId) || { name: l.empId }, problem = decide ? askProblem(r) : '';
+  $('t-ask').textContent = ASK_KIND[r.kind] + ' request';
+  $('askQ').textContent = decide ? { change: 'Change this entry?', remove: 'Remove this entry?', restore: 'Put this entry back?' }[r.kind] : open ? 'Waiting for approval' : ASK_STATE[r.status][1];
+  $('askBy').textContent = (isAdmin() ? supName(r.by) + ' asked' : 'You asked') + ', ' + stamp(r.at);
+  $('askBody').innerHTML = (r.answer ? '<p class="' + (r.status === 'yes' ? 'ok' : 'err') + '">' + (r.status === 'yes' ? 'Approved by ' : 'Not approved by ') + esc(r.answer.byName || r.answer.by) + ', ' + stamp(r.answer.at) + (r.answer.why ? '.<br>' + esc(r.answer.why) : '') + '</p>' : '') +
+    '<p class="who"><strong>' + esc(e.name) + '</strong><span class="meta">' + spanText(new Date(l.start), new Date(l.end)) + ' · ' + fmtH(entryHours(l)) + '<br>' + esc(both(l.project, prjName(l.project))) + '</span></p>' +
+    (r.kind === 'change' ? '<div class="changes">' + changesHtml(l, r.next) + '</div>' : ropeHtml(l) + '<div class="keys gap">' + (l.v === 2 ? keyHtml(l) : esc(breakdownText(l))) + '</div>' + (l.remarks ? '<p class="gap">Note: ' + esc(l.remarks) + '</p>' : '')) +
+    '<h2>Why</h2><q>' + esc(r.why) + '</q>' + (problem ? '<div class="err">' + esc(problem) + '</div>' : '') + (open && !decide ? '<p class="hint gap">' + ADMIN_HERE() + '</p>' : '');
+  $('askYes').disabled = !!problem;
+  $('askDecide').classList.toggle('hide', !decide); $('askCancelBar').classList.toggle('hide', !open || decide);
+}
+function askBack() { go(askFrom); }
+$('askBackBtn').onclick = askBack;
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-ask]'); if (!b) return; askId = b.dataset.ask; askFrom = screen; go('ask'); });
+$('askYes').onclick = async () => {
+  if ($('askYes').disabled) return; $('askYes').disabled = true;
+  const r = requests().find((x) => x.id === askId);
+  try { if (!await answerRequest(askId, true, '')) { renderAsk(); return; } } catch (err) { renderAsk(); toast(err.message); return; }
+  buzz(30); go('approve'); toast({ change: 'Approved. The hours are changed.', remove: 'Approved. The entry is removed.', restore: 'Approved. The entry is back.' }[r.kind]);
+};
+$('askNo').onclick = () => askReason({ title: 'Say no?', text: 'The hours stay as they are.', label: 'Why? The supervisor will read this.', chips: ['Hours are right', 'Reason is not clear', 'Call me first'], button: 'Say no', danger: true, back: 'Go back' }, async (why) => {
+  if (!await answerRequest(askId, false, why)) return;
+  $('sheet').close(); go('approve'); toast('The supervisor will see your answer.');
+});
+$('askCancel').onclick = async () => { if (await cancelRequest(askId)) { askBack(); toast('Request cancelled. The hours stay as they are.'); } };
+
 // ---------- shift shortcuts ----------
-// Chips above the start and end boxes. The dates move together, so a night shift still ends the next day.
+// The date and shift buttons above the start and finish. Only the day of the start is chosen; a finish that is
+// earlier on the clock than the start is on the next day.
 const SUN = '<svg class="pic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="16" cy="16" r="6"/><path d="M16 3v3M16 26v3M3 16h3M26 16h3M7 7l2 2M23 23l2 2M7 25l2-2M23 9l2-2"/></svg>', MOON = '<svg class="pic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M25 19.500A10.500 10.500 0 0 1 12.500 7a10.500 10.500 0 1 0 12.500 12.500z"/></svg>';
-const WHEN = [[['today', 'Today'], ['yest', 'Yesterday']], [['day', SUN + 'Day<small>07:00–17:00</small>'], ['night', MOON + 'Night<small>19:00–05:00</small>']]];
+const SHIFTS = [['day', SUN + 'Day<small>07:00–17:00</small>'], ['night', MOON + 'Night<small>19:00–05:00</small>']];
 const clockOf = (l) => fmtT(new Date(l.start)) + '–' + fmtT(new Date(l.end));
 function lastShift() { return myLogs().sort((a, b) => b.at.localeCompare(a.at))[0]; }
 function showWhen(sId, eId, boxId) {
-  const a = parseLocal($(sId).value), b = parseLocal($(eId).value), last = lastShift(), y = new Date(); y.setDate(y.getDate() - 1);
+  const a = parseLocal($(sId).value), b = parseLocal($(eId).value), last = lastShift(), keep = sId === 'start' ? editDay() : '';
+  const days = Array.from({ length: DAYS_BACK + 1 }, (x, i) => daysAgo(DAYS_BACK - i)); if (keep && keep < dayKey(days[0])) days.unshift(new Date(keep + 'T12:00'));
   const now = a && b ? fmtT(a) + '–' + fmtT(b) : '';
-  const on = { today: a && dayKey(a) === todayKey(), yest: a && dayKey(a) === dayKey(y), day: now === '07:00–17:00', night: now === '19:00–05:00', last: last && now === clockOf(last) };
-  const shifts = [...WHEN[1]]; if (last && !['07:00–17:00', '19:00–05:00'].includes(clockOf(last))) shifts.push(['last', SUN + 'Last time<small>' + clockOf(last) + '</small>']);
-  $(boxId).innerHTML = [['Day', WHEN[0]], ['Shift', shifts]].map(([name, list]) => '<div class="seg big" role="group" aria-label="' + name + '">' + list.map(([k, t]) => '<button type="button" data-when="' + k + '" aria-pressed="' + !!on[k] + '">' + t + '</button>').join('') + '</div>').join('');
+  const on = { ...(a && { [dayKey(a)]: true }), day: now === '07:00–17:00', night: now === '19:00–05:00', last: last && now === clockOf(last) };
+  const shifts = [...SHIFTS]; if (last && !['07:00–17:00', '19:00–05:00'].includes(clockOf(last))) shifts.push(['last', SUN + 'Last time<small>' + clockOf(last) + '</small>']);
+  $(boxId).innerHTML = [['Date', days.map((d) => [dayKey(d), '<small>' + d.toLocaleDateString('en-GB', { weekday: 'long' }) + '</small>' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })])], ['Shift', shifts]].map(([name, list]) => '<div class="seg big" role="group" aria-label="' + name + '">' + list.map(([k, t]) => '<button type="button" data-when="' + k + '" aria-pressed="' + !!on[k] + '">' + t + '</button>').join('') + '</div>').join('');
+}
+// Start and finish, as the form keeps them, for a day and two clock times.
+function shiftOn(day, from, till) {
+  const a = parseLocal(dayKey(day) + 'T' + from), b = parseLocal(dayKey(day) + 'T' + till);
+  if (till < from) b.setDate(b.getDate() + 1);
+  return [localInput(a), localInput(b)];
 }
 function setWhen(sId, eId, k) {
   let a = parseLocal($(sId).value), b = parseLocal($(eId).value);
   if (!a) { a = new Date(); a.setHours(7, 0, 0, 0); }
   if (!b || b <= a) { b = new Date(a); b.setHours(a.getHours() + 10); }
-  const at = (d, hm) => { const [h, m] = hm.split(':'); const x = new Date(d); x.setHours(+h, +m, 0, 0); return x; };
-  if (k === 'today' || k === 'yest') {
-    const to = new Date(); if (k === 'yest') to.setDate(to.getDate() - 1);
-    const s = at(to, fmtT(a)), len = b - a; a = s; b = new Date(s.getTime() + len);
-  } else {
-    const last = lastShift(), [from, till] = k === 'day' ? ['07:00', '17:00'] : k === 'night' ? ['19:00', '05:00'] : clockOf(last).split('–');
+  let from = fmtT(a), till = fmtT(b);
+  if (/^\d{4}-/.test(k)) a = new Date(k + 'T12:00');
+  else {
+    [from, till] = k === 'day' ? ['07:00', '17:00'] : k === 'night' ? ['19:00', '05:00'] : clockOf(lastShift()).split('–');
     // Logged in the morning, a night shift is the one that just finished.
     if (till <= from && new Date().getHours() < 12 && dayKey(a) === todayKey()) a.setDate(a.getDate() - 1);
-    a = at(a, from); b = at(a, till); if (b <= a) b.setDate(b.getDate() + 1);
   }
-  $(sId).value = localInput(a); $(eId).value = localInput(b);
+  [$(sId).value, $(eId).value] = shiftOn(a, from, till);
   $(sId).dispatchEvent(new Event('input', { bubbles: true }));
 }
 $('logWhen').onclick = (e) => { const b = e.target.closest('[data-when]'); if (b) setWhen('start', 'end', b.dataset.when); };
 $('bulkWhen').onclick = (e) => { const b = e.target.closest('[data-when]'); if (b) setWhen('bStart', 'bEnd', b.dataset.when); };
+
+// ---------- the time wheel ----------
+// Tapping Start or Finish opens it. Turn the hours and minutes, or type the time; only the clock changes, not the date.
+const ROW_H = 46; // the height of one row, the same as in app.css
+let clock = null; // { input, h, m } while it is open
+// "7", "730", "0730" and "7:30" are all understood. Anything that is not a time gives null.
+function readClock(t) {
+  const s = t.trim(), parts = s.match(/^(\d{1,2})[:. ](\d{1,2})$/), n = s.replace(/\D/g, '');
+  if (!parts && !/^\d{1,4}$/.test(s)) return null;
+  const h = +(parts ? parts[1] : n.length < 3 ? n : n.slice(0, -2)), m = +(parts ? parts[2] : n.length < 3 ? 0 : n.slice(-2));
+  return h < 24 && m < 60 ? { h, m } : null;
+}
+const wheelRows = (k) => { const step = k === 'h' ? 1 : 5, all = Array.from({ length: k === 'h' ? 24 : 12 }, (x, i) => i * step); if (!all.includes(clock[k])) all.push(clock[k]); return all.sort((a, b) => a - b); };
+const wheelHtml = (k, name) => '<div class="wheel" data-wheel="' + k + '" tabindex="0" role="spinbutton" aria-label="' + name + '"' + (k === 'h' ? ' autofocus' : '') + '></div>';
+function openClock(input) {
+  const [s] = pairOf(input), d = parseLocal(input.value) || daysAgo(0), first = input === s;
+  clock = { input, h: d.getHours(), m: d.getMinutes() };
+  $('sheetBody').innerHTML = '<div class="clocktop"><h2 id="sheetTitle">' + (first ? 'Start time' : 'Finish time') + '</h2><label for="clockText">Type it<input type="text" id="clockText" inputmode="numeric" maxlength="5" autocomplete="off"></label></div>' +
+    '<div class="wheels">' + wheelHtml('h', 'Hour') + '<b aria-hidden="true">:</b>' + wheelHtml('m', 'Minutes') + '</div><p class="err hide" id="clockErr" role="alert">That is not a time. Type it like 07:30.</p>' +
+    '<div class="two"><button type="button" class="btn ghost" data-close>Cancel</button><button type="button" class="btn" id="clockSet">Set time</button></div>';
+  $('sheet').showModal();
+  turnWheels(); showClock();
+}
+const wheels = () => [...document.querySelectorAll('#sheetBody [data-wheel]')];
+// Puts both wheels on the chosen time.
+function turnWheels() {
+  wheels().forEach((w) => {
+    const rows = wheelRows(w.dataset.wheel), key = rows.join();
+    if (w.dataset.rows !== key) { w.dataset.rows = key; w.innerHTML = rows.map((n) => '<span data-n="' + n + '">' + pad(n) + '</span>').join(''); }
+    w.scrollTop = rows.indexOf(clock[w.dataset.wheel]) * ROW_H;
+  });
+}
+function showClock() {
+  wheels().forEach((w) => { const v = clock[w.dataset.wheel]; w.setAttribute('aria-valuenow', v); w.querySelectorAll('span').forEach((x) => x.classList.toggle('on', +x.dataset.n === v)); });
+  if (document.activeElement !== $('clockText')) $('clockText').value = pad(clock.h) + ':' + pad(clock.m);
+  $('clockErr').classList.add('hide');
+}
+function setClock() {
+  const t = readClock($('clockText').value);
+  if (!t) { $('clockErr').classList.remove('hide'); shake($('clockErr')); buzz(30); return; }
+  Object.assign(clock, t);
+  const { input, h, m } = clock, [s, e] = pairOf(input), at = pad(h) + ':' + pad(m), own = input.closest('[data-own]');
+  const from = input === s ? at : s.value.slice(11, 16), till = input === e ? at : e.value.slice(11, 16);
+  [s.value, e.value] = own ? ownShift(from, till) : shiftOn(parseLocal(s.value) || new Date(), from, till);
+  $('sheet').close();
+  [s, e].forEach((i) => i.dispatchEvent(new Event('input', { bubbles: true })));
+}
+document.addEventListener('click', (e) => { const t = e.target.closest('button.tile'); if (t) openClock(t.querySelector('input')); });
+$('sheetBody').addEventListener('scroll', (e) => {
+  const w = e.target.closest && e.target.closest('[data-wheel]'); if (!w || !clock) return;
+  const x = w.children[Math.max(0, Math.min(w.children.length - 1, Math.round(w.scrollTop / ROW_H)))], k = w.dataset.wheel;
+  if (!x || +x.dataset.n === clock[k]) return;
+  if (document.activeElement === $('clockText')) $('clockText').blur();
+  clock[k] = +x.dataset.n; showClock();
+}, true);
+$('sheetBody').addEventListener('click', (e) => {
+  if (e.target.id === 'clockSet') setClock();
+  const x = e.target.closest('[data-wheel] span'); if (x) x.parentNode.scrollTo({ top: [...x.parentNode.children].indexOf(x) * ROW_H, behavior: 'smooth' });
+});
+$('sheetBody').addEventListener('input', (e) => { if (e.target.id !== 'clockText') return; const t = readClock(e.target.value); if (t) { Object.assign(clock, t); turnWheels(); showClock(); } });
+$('sheetBody').addEventListener('focusin', (e) => { if (e.target.id === 'clockText') e.target.select(); });
+$('sheetBody').addEventListener('keydown', (e) => {
+  if (e.target.id === 'clockText' && e.key === 'Enter') { e.preventDefault(); setClock(); }
+  const w = e.target.closest('[data-wheel]'), by = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!w || !by) return;
+  e.preventDefault(); w.scrollTop = (Math.round(w.scrollTop / ROW_H) + by) * ROW_H;
+});
 
 // ---------- unfinished forms ----------
 // What is typed is kept as it is typed, so a phone call or a closed app does not lose it.
@@ -745,12 +953,12 @@ const DRAFTS = {
     put: (d) => { if (d.sel && !emp(d.sel)) return; if (d.sel) pickEmp(d.sel); L_FIELDS.forEach((k) => { $(k).value = d.f[k] ?? ''; if (k === 'project') fillClients(); }); $('rc').textContent = $('remarks').value.length + ' / 500 characters'; }
   },
   bulk: {
-    read: () => ({ picked: [...bulk.picked], own: bulk.own, project: $('bProject').value, client: $('bClient').value, group: { ...groupHours(), remarks: $('bRemarks').value } }),
+    read: () => ({ picked: [...bulk.picked], own: bulk.own, extra: bulk.extra, project: $('bProject').value, client: $('bClient').value, group: { ...groupHours(), remarks: $('bRemarks').value } }),
     put: (d) => {
       if (!PRJ[d.project]) return;
-      const inCrew = (id) => crewOf(d.project).some((e) => e.id === id);
+      const extra = (d.extra || []).filter(emp), inCrew = (id) => extra.includes(id) || crewOf(d.project).some((e) => e.id === id);
       $('bProject').value = d.project; fillBulkClients(); if (PRJ[d.project].clients.includes(d.client)) $('bClient').value = d.client;
-      bulk = { picked: new Set(d.picked.filter(inCrew)), own: Object.fromEntries(Object.entries(d.own).filter(([id]) => inCrew(id))) };
+      bulk = { picked: new Set(d.picked.filter(inCrew)), own: Object.fromEntries(Object.entries(d.own).filter(([id]) => inCrew(id))), extra };
       setGroup(d.group);
     }
   },
@@ -762,7 +970,7 @@ const DRAFTS = {
 function setGroup(g) {
   $('bStart').value = g.start; $('bEnd').value = g.end;
   $('bHours').innerHTML = hoursHtml(g); $('bRemarks').value = g.remarks || ''; $('bRc').textContent = $('bRemarks').value.length + ' / 500 characters';
-  renderBulkList();
+  alignOwn(); renderBulkList();
 }
 function saveDraft(kind) { if (!me) return; const all = load(K.drafts, {}); (all[me] = all[me] || {})[kind] = { at: new Date().toISOString(), ...DRAFTS[kind].read() }; save(K.drafts, all); }
 function clearDraft(kind) { const all = load(K.drafts, {}); if (!all[me] || !all[me][kind]) return; delete all[me][kind]; save(K.drafts, all); }
@@ -770,6 +978,7 @@ function restoreDraft(kind) {
   const d = (load(K.drafts, {})[me] || {})[kind]; if (!d) return;
   if (Date.now() - new Date(d.at) > DRAFT_DAYS * 86400000) { clearDraft(kind); return; }
   DRAFTS[kind].put(d); draftNote[kind] = d.at;
+  const all = load(K.drafts, {}); (all[me] = all[me] || {})[kind] = d; save(K.drafts, all); // filling the form in steps saved a half-empty draft over it
 }
 function startForms() { resetLog(); resetBulk(); resetUpd(); ['log', 'bulk', 'upd'].forEach(restoreDraft); }
 function showDraftNote(kind) {
@@ -790,7 +999,7 @@ function lastCrews() {
   const live = liveLogs(), day = (l) => dayKey(new Date(l.start)), done = new Set(live.filter((l) => day(l) === today).map((l) => l.empId));
   const before = live.filter((l) => l.by === me && day(l) < today && day(l) >= dayKey(from)), last = before.map(day).sort().pop();
   const groups = {};
-  before.filter((l) => day(l) === last && !done.has(l.empId) && crewOf(l.project).some((e) => e.id === l.empId)).forEach((l) => { (groups[l.project] = groups[l.project] || {})[l.empId] = l; });
+  before.filter((l) => day(l) === last && !done.has(l.empId) && emp(l.empId) && PRJ[l.project]).forEach((l) => { (groups[l.project] = groups[l.project] || {})[l.empId] = l; });
   return Object.entries(groups).map(([project, people]) => ({ project, logs: Object.values(people) }));
 }
 function renderRepeat() {
@@ -812,16 +1021,19 @@ $('repeat').onclick = (e) => {
   resetBulk();
   $('bProject').value = c.project; fillBulkClients();
   if (PRJ[c.project].clients.includes(c.logs[0].client)) $('bClient').value = c.logs[0].client;
-  bulk = { picked: new Set(shifted.map((x) => x.id)), own: Object.fromEntries(shifted.filter((x) => x.key !== top.key).map((x) => [x.id, x.v])) };
+  bulk = { picked: new Set(shifted.map((x) => x.id)), own: Object.fromEntries(shifted.filter((x) => x.key !== top.key).map((x) => [x.id, x.v])), extra: shifted.map((x) => x.id).filter((id) => !crewOf(c.project).some((e) => e.id === id)) };
   setGroup(top.v);
   go('bulk');
 };
 
 // ---------- bulk log (one project, many employees) ----------
 // bulk.picked: ticked employee ids. bulk.own: id -> that person's own times and hours, when they differ from the group.
-let bulk = { picked: new Set(), own: {} };
+// bulk.extra: people added by hand, such as a replacement, who are not on this project in the list.
+const noCrew = () => ({ picked: new Set(), own: {}, extra: [] });
+let bulk = noCrew();
 const NO_HOURS = Object.fromEntries([...CATS.map((c) => c.k), 'ot'].map((k) => [k, '']));
 const crewOf = (project) => project ? EMP.filter((e) => projectsOf(e).includes(project)) : [];
+const bulkCrew = () => { const c = crewOf($('bProject').value); return c.concat(bulk.extra.map(emp).filter((e) => e && !c.includes(e))); };
 // Every project, with the ones this supervisor logged most recently first.
 function projectsByUse() {
   const recent = [...new Set(myLogs().sort((a, b) => b.at.localeCompare(a.at)).map((l) => l.project))].filter((p) => PRJ[p]);
@@ -829,7 +1041,7 @@ function projectsByUse() {
 }
 function resetBulk() {
   draftNote.bulk = null; $('bFilter').value = '';
-  bulk = { picked: new Set(), own: {} };
+  bulk = noCrew();
   $('bProject').innerHTML = '<option value="">Select project</option>' + projectsByUse().map((p) => '<option value="' + esc(p) + '">' + esc(both(p, prjName(p))) + '</option>').join('');
   const s = new Date(); s.setHours(7, 0, 0, 0); const en = new Date(s); en.setHours(17, 0);
   $('bStart').value = localInput(s); $('bEnd').value = localInput(en);
@@ -852,16 +1064,24 @@ function groupHours() {
 function hoursOf(v) {
   const a = parseLocal(v.start), b = parseLocal(v.end), d = a && b ? (b - a) / 3600000 : 0;
   const split = Object.fromEntries(CATS.map((c) => [c.k, num(v[c.k])])), ot = num(v.ot), sum = sumCats(split);
-  const problems = d <= 0 ? [{ at: 'when', t: 'Check the start and finish times' }] : d > 24 ? [{ at: 'when', t: 'A shift must be under 24 hours' }] : startsLate(a) ? [{ at: 'when', t: LATE }] : splitProblems(d, split, ot), problem = problems.map((x) => x.t).join(' and ');
+  const wrongDay = a && dayProblem(a);
+  const problems = d <= 0 ? [{ at: 'when', t: 'Check the start and finish times' }] : d > 24 ? [{ at: 'when', t: 'A shift must be under 24 hours' }] : wrongDay ? [{ at: 'when', t: wrongDay }] : splitProblems(d, split, ot), problem = problems.map((x) => x.t).join(' and ');
   return { a, b, d, split, ot, sum, problem, problems };
 }
+// One person's own times go with the group's date. On a night shift, someone who starts after midnight starts on the next day.
+function ownShift(from, till) {
+  const g = groupHours(), day = parseLocal(g.start) || new Date(), gs = g.start.slice(11, 16), ge = g.end.slice(11, 16);
+  if (ge < gs && from < ge) day.setDate(day.getDate() + 1);
+  return shiftOn(day, from, till);
+}
+function alignOwn() { Object.values(bulk.own).forEach((v) => { if (v.start && v.end) [v.start, v.end] = ownShift(v.start.slice(11, 16), v.end.slice(11, 16)); }); }
 const personHours = (id) => hoursOf(bulk.own[id] || groupHours());
 // An entry already on this phone that covers part of the same time, so nobody is logged twice.
 function clashOf(id, h, logs, except) {
   return h.d > 0 ? logs.find((l) => l.empId === id && l.id !== except && new Date(l.start) < h.b && new Date(l.end) > h.a) : undefined;
 }
-const clashText = (l) => { const s = new Date(l.start); return 'Already logged ' + fmtDay(s) + ' ' + fmtT(s) + '–' + fmtT(new Date(l.end)) + ' on ' + l.project; };
-const tileHtml = (v, k, label) => '<label class="tile"><small>' + label + '</small><b></b><em></em><input data-f="' + k + '" value="' + esc(v[k]) + '" type="datetime-local" step="300"></label>';
+const clashText = (l) => { const s = new Date(l.start); return 'Already logged ' + fmtDate(s) + ' ' + fmtT(s) + '–' + fmtT(new Date(l.end)) + ' on ' + l.project; };
+const tileHtml = (v, k, label) => '<button type="button" class="tile"><small>' + label + '</small><b></b><em></em><input data-f="' + k + '" value="' + esc(v[k]) + '" type="hidden"></button>';
 function ownHtml(id) {
   const v = bulk.own[id];
   return '<div class="own" data-own="' + esc(id) + '"><div class="span">' + tileHtml(v, 'start', 'Start') + tileHtml(v, 'end', 'Finish') + '</div>' + hoursHtml(v) +
@@ -870,17 +1090,17 @@ function ownHtml(id) {
 // The project's crew, narrowed by the filter box. Ticked people always stay in view.
 function visibleCrew() {
   const q = $('bFilter').value.trim().toLowerCase();
-  return crewOf($('bProject').value).filter((e) => !q || bulk.picked.has(e.id) || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q));
+  return bulkCrew().filter((e) => !q || bulk.picked.has(e.id) || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q));
 }
 $('bFilter').oninput = () => { renderBulkList(); renderBulk(); };
 // Rebuilds the list. Only for ticking and opening rows: typing goes through renderBulk, which keeps the keyboard open.
 function renderBulkList() {
   const p = $('bProject').value;
   $('bTools').classList.toggle('hide', !p);
-  $('bFilter').classList.toggle('hide', crewOf(p).length <= 10);
-  $('bList').innerHTML = !p ? '' : visibleCrew().map((e) => {
+  $('bFilter').classList.toggle('hide', bulkCrew().length <= 10);
+  $('bList').innerHTML = !p ? '' : !visibleCrew().length ? emptyHtml('No one found', 'Tap the button below to add someone who is not on this project.') : visibleCrew().map((e) => {
     const on = bulk.picked.has(e.id), own = !!bulk.own[e.id];
-    return '<div class="pick' + (on ? ' on' : '') + '" data-row="' + esc(e.id) + '"><div class="pickrow"><label><input type="checkbox" data-pick="' + esc(e.id) + '"' + (on ? ' checked' : '') + '><span class="grow"><strong>' + esc(e.name) + '</strong><small>' + [e.id, e.level, e.role].filter(Boolean).map(esc).join(' · ') + '</small><small data-status></small></span></label>' +
+    return '<div class="pick' + (on ? ' on' : '') + '" data-row="' + esc(e.id) + '"><div class="pickrow"><label><input type="checkbox" data-pick="' + esc(e.id) + '"' + (on ? ' checked' : '') + '><span class="grow"><strong>' + esc(e.name) + '</strong><small>' + [e.id, e.level, e.role, bulk.extra.includes(e.id) && 'Added by you'].filter(Boolean).map(esc).join(' · ') + '</small><small data-status></small></span></label>' +
       (on ? '<button type="button" class="link" data-adjust="' + esc(e.id) + '" aria-label="' + (own ? 'Use the same hours for ' : 'Different hours for ') + esc(e.name) + '">' + (own ? 'Same hours' : 'Different hours?') + '</button>' : '') + '</div>' + (on && own ? ownHtml(e.id) : '') + '</div>';
   }).join('');
 }
@@ -893,7 +1113,7 @@ function bulkProblems(logs) {
   else if (!$('bClient').value) need('project', 'Choose a client');
   if (!ids.length) need('who', 'Choose who worked');
   const g = hoursOf(groupHours());
-  if (g.problem && (!ids.length || ids.some((id) => !bulk.own[id]))) p.push(...g.problems);
+  if (g.problem && (!ids.length || ids.some((id) => !bulk.own[id]) || (g.a && dayProblem(g.a)))) p.push(...g.problems);
   ids.forEach((id) => {
     const h = personHours(id);
     if (bulk.own[id] && h.problem) need('check', emp(id).name + ': ' + h.problem);
@@ -910,7 +1130,7 @@ function renderBulk() {
   pickRows('bProject', prjName); pickRows('bClient', cliName); $('bClientWrap').classList.toggle('hide', !$('bProject').value);
   showWhen('bStart', 'bEnd', 'bulkWhen'); showDraftNote('bulk');
   if ($('bProject').value) saveDraft('bulk'); else clearDraft('bulk');
-  $('bCount').textContent = $('bProject').value ? n + ' of ' + crewOf($('bProject').value).length : '';
+  $('bCount').textContent = $('bProject').value ? n + ' of ' + bulkCrew().length : '';
   $('bNone').disabled = !n;
   document.querySelectorAll('#bList [data-row]').forEach((row) => {
     const id = row.dataset.row, h = personHours(id), clash = timeAsked() && clashOf(id, h, logs), st = row.querySelector('[data-status]'), box = row.querySelector('[data-own]');
@@ -927,7 +1147,7 @@ function renderBulk() {
   $('submitBulk').textContent = n ? 'Submit for ' + plural(n, 'person', 'people') : 'Submit hours';
   wizPaint('bulk', p);
 }
-$('bProject').onchange = () => { bulk = { picked: new Set(), own: {} }; openPick.bClient = false; fillBulkClients(); renderBulkList(); renderBulk(); };
+$('bProject').onchange = () => { bulk = noCrew(); openPick.bClient = false; fillBulkClients(); renderBulkList(); renderBulk(); };
 $('bClient').onchange = renderBulk;
 $('bAll').onclick = () => {
   const logs = liveLogs(); let skipped = 0;
@@ -936,7 +1156,23 @@ $('bAll').onclick = () => {
   renderBulkList(); renderBulk();
 };
 $('bClash').onclick = (e) => { if (e.target.id !== 'leaveOut') return; clashing(liveLogs()).forEach((id) => bulk.picked.delete(id)); renderBulkList(); renderBulk(); };
-$('bNone').onclick = () => { bulk = { picked: new Set(), own: {} }; renderBulkList(); renderBulk(); };
+$('bNone').onclick = () => { bulk = { ...noCrew(), extra: bulk.extra }; renderBulkList(); renderBulk(); };
+// Someone who came in place of another worker: anyone in the company list who is not already shown.
+function showOthers() {
+  const q = $('addFind').value.trim().toLowerCase(), here = new Set(bulkCrew().map((e) => e.id)), MAX = 40;
+  const all = EMP.filter((e) => !here.has(e.id) && (!q || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name));
+  $('addList').innerHTML = all.slice(0, MAX).map((e) => '<button type="button" data-add="' + esc(e.id) + '"><span class="grow"><strong>' + esc(e.name) + '</strong><small>' + esc(e.id) + ' · ' + esc(e.role) + '</small></span>' + levelTag(e) + '</button>').join('') + (all.length > MAX ? '<p class="hint">Type a name to see more people.</p>' : '') || emptyHtml('No one found', 'Check the spelling. If they are new, ask the office to add them to the list.');
+}
+$('bAdd').onclick = () => {
+  $('sheetBody').innerHTML = '<h2 id="sheetTitle" tabindex="-1" autofocus>Who else came?</h2><input type="text" id="addFind" class="search" placeholder="Type a name or ID" aria-label="Employee name or ID" autocomplete="off"><div class="results addlist" id="addList"></div><button type="button" class="btn ghost" data-close>Cancel</button>';
+  $('addFind').oninput = showOthers; showOthers(); $('sheet').showModal();
+};
+$('sheetBody').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-add]'); if (!b) return;
+  const id = b.dataset.add; bulk.extra.push(id); bulk.picked.add(id);
+  $('sheet').close(); renderBulkList(); renderBulk(); toast(emp(id).name + ' added.');
+  const row = document.querySelector('#bList [data-pick="' + CSS.escape(id) + '"]'); row.focus({ preventScroll: true }); row.scrollIntoView({ block: 'center' });
+});
 $('bList').addEventListener('change', (e) => {
   const id = e.target.dataset.pick; if (!id) return;
   if (e.target.checked) bulk.picked.add(id); else { bulk.picked.delete(id); delete bulk.own[id]; }
@@ -959,7 +1195,7 @@ $('bulkForm').addEventListener('click', (e) => {
   const own = b.closest('[data-own]'), box = own || $('bHours');
   putRest(box.querySelector('[data-f="' + b.dataset.fill + '"]'), own ? personHours(own.dataset.own) : hoursOf(groupHours()));
 });
-['bStart', 'bEnd'].forEach((k) => $(k).oninput = renderBulk);
+['bStart', 'bEnd'].forEach((k) => $(k).oninput = () => { alignOwn(); if (Object.keys(bulk.own).length) renderBulkList(); renderBulk(); });
 $('bHours').addEventListener('input', renderBulk);
 $('bRemarks').oninput = () => { $('bRc').textContent = $('bRemarks').value.length + ' / 500 characters'; renderBulk(); };
 $('bulkForm').onsubmit = (e) => {
@@ -1188,6 +1424,7 @@ function renderRecords() {
   $('exportXlsx').disabled = !live.some((l) => monthOf(l.start) === month); $('exportCsv').disabled = !live.length;
   const n = unsent().length;
   $('sendOffice').disabled = !n && !load(K.sent, {})[me];
+  $('recAsks').classList.toggle('hide', !requests().some((r) => r.by === me));
   $('sendHint').textContent = n ? plural(n, 'record') + ' to send.' : 'Everything has been sent.';
   if (!mine.length) { $('recList').innerHTML = emptyHtml('No hours logged yet', 'Entries you submit show up here, ready to check and send.'); $('removed').classList.add('hide'); return; }
   const q = $('recSearch').value.trim().toLowerCase();
@@ -1237,12 +1474,13 @@ function renderSetup() {
   renderLook();
   const own = load(K.lists, null);
   $('setupBack').classList.toggle('hide', !!me); $('setupHead').classList.toggle('formhead', !me);
-  if (me) { $('sWho').textContent = SUP[me].name; $('sSub').textContent = me + ' · ' + SUP[me].site; }
-  $('listNow').textContent = (own ? 'Your lists, loaded ' + stamp(own.at) + ': ' : 'Sample lists: ') + plural(EMP.length, 'employee') + ', ' + plural(Object.keys(PRJ).length, 'project') + ', ' + plural(Object.keys(SUP).length, 'supervisor') + '.';
+  if (me) { $('sWho').textContent = SUP[me].name; $('sSub').textContent = me + ' · ' + (isAdmin() ? 'Admin' : SUP[me].site); }
+  $('listNow').textContent = (own ? 'Your lists, loaded ' + stamp(own.at) + ': ' : 'Sample lists: ') + plural(EMP.length, 'employee') + ', ' + plural(Object.keys(PRJ).length, 'project') + ', ' + peopleText(SUP) + '.';
   $('dropLists').classList.toggle('hide', !own || !me);
   $('authNow').textContent = authOn() ? 'On' : 'Off';
-  document.querySelectorAll('[data-signed]').forEach((el) => el.classList.toggle('hide', !me));
+  document.querySelectorAll('[data-signed]').forEach((el) => el.classList.toggle('hide', !me || (el.dataset.signed === 'crew' && isAdmin())));
 }
+const peopleText = (sup) => { const all = Object.values(sup), n = all.filter((x) => x.admin).length; return plural(all.length - n, 'supervisor') + ', ' + (n ? plural(n, 'admin') : 'no admin'); };
 // Accepts the column names people commonly use, in any order.
 const COLS = {
   empId: ['employeeid', 'empid', 'employeeno', 'employeenumber', 'empno', 'staffid', 'badgeno'], supId: ['supervisorid', 'supid', 'supervisorno'],
@@ -1277,7 +1515,7 @@ function readLists(sheets) {
       }
       const key = id(kind === 'emp' ? 'empId' : 'supId');
       if (!ID_OK.test(key) || !v('name')) { bad.push(where + ' needs an ID and a name'); return; }
-      if (kind === 'sup') { (out.sup = out.sup || {})[key] = { name: v('name'), site: v('site') }; return; }
+      if (kind === 'sup') { (out.sup = out.sup || {})[key] = { name: v('name'), site: v('site'), ...(/^(admin|approver)/i.test(v('role')) ? { admin: true } : {}) }; return; }
       const list = out.emp = out.emp || [], projects = id('project').split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean), had = list.find((e) => e.id === key);
       if (had) { had.projects = [...new Set([...had.projects, ...projects])]; return; }
       list.push({ id: key, name: v('name'), role: v('role'), dept: v('dept'), level: levelOf(v('level')), shift: v('shift'), pay: v('pay'), projects: [...new Set(projects)] });
@@ -1291,17 +1529,21 @@ async function loadLists(file) {
   const { out, bad } = readLists(sheets), kinds = Object.keys(LIST_NAMES).filter((k) => out[k]);
   if (bad.length) throw new Error('Nothing was loaded. Fix this in the file: ' + bad.slice(0, 4).join('; ') + (bad.length > 4 ? '; and ' + (bad.length - 4) + ' more' : '') + '.');
   if (!kinds.length) throw new Error('No list was found. The first row needs headings such as Employee ID and Name, or Project number and Client number. Download the template to see the layout.');
-  const own = load(K.lists, null);
+  const own = load(K.lists, null), test = Object.keys(TEST_LOGINS);
+  // Anyone can read the test passwords, so the test logins and what they typed never mix with real names.
+  if (!own && test.includes(me)) throw new Error('This is a test login. Sign out and sign in with your own ID first, then load the company lists.');
   // A list this file leaves out stays as it was, except that sample employees never mix with real projects.
-  const next = { at: new Date().toISOString(), sup: { ...(out.sup || SUP) }, emp: out.emp || EMP, prj: out.prj || PRJ, cli: out.cli || CLI };
+  const next = { at: new Date().toISOString(), sup: { ...(out.sup || (own ? SUP : Object.fromEntries(Object.entries(SUP).filter(([id]) => !test.includes(id))))) }, emp: out.emp || EMP, prj: out.prj || PRJ, cli: out.cli || CLI };
   if (me && !next.sup[me]) next.sup[me] = SUP[me]; // never lock out the person signed in
   if (!own && !(out.emp && out.prj) && (out.emp || out.prj)) throw new Error('Nothing was loaded. The first time, put employees and projects in one Excel file, each on its own sheet.');
   const lost = [...new Set(next.emp.flatMap((e) => e.projects).filter((p) => !next.prj[p]))];
   if (lost.length) throw new Error('Nothing was loaded. Employees are assigned to projects that are not in the project list: ' + lost.slice(0, 5).join(', ') + (lost.length > 5 ? ' and ' + (lost.length - 5) + ' more' : '') + '.');
   if (!save(K.lists, next)) return;
-  save(K.logs, allLogs().filter((l) => !l.sample)); save(K.upd, load(K.upd, []).filter((u) => !u.sample));
+  const real = (x) => !x.sample && (own || !test.includes(x.by)), kept = allLogs().filter(real);
+  save(K.logs, kept); save(K.upd, load(K.upd, []).filter(real)); save(K.asks, requests().filter((r) => kept.some((l) => l.id === r.logId)));
+  if (!own) [K.pw, K.auth, K.drafts, K.sent].forEach((k) => { const all = load(k, null); if (all) { test.forEach((id) => delete all[id]); save(k, all); } });
   useLists(); if (me) startForms(); renderSetup(); setLoginHelp();
-  setupMsg('Loaded ' + kinds.map((k) => (k === 'emp' ? out.emp.length : Object.keys(out[k]).length) + ' ' + LIST_NAMES[k]).join(', ') + '.', true);
+  setupMsg('Loaded ' + kinds.map((k) => k === 'sup' ? peopleText(out.sup) : (k === 'emp' ? out.emp.length : Object.keys(out[k]).length) + ' ' + LIST_NAMES[k]).join(', ') + '.' + (anyAdmin() ? '' : ' Nobody can approve changes yet: write Admin in the Role column for at least one person on the Supervisors sheet.'), true);
 }
 async function fromInput(input, fn) { const f = input.files[0]; input.value = ''; if (!f) return; try { if (f.size > 20 * 1024 * 1024) throw new Error('This file is too large.'); await fn(f); } catch (e) { setupMsg(e.message || 'This file could not be read.'); } }
 $('listFile').onchange = () => fromInput($('listFile'), loadLists);
@@ -1311,7 +1553,7 @@ $('template').onclick = () => {
   return giveFile(new File([makeXlsx([
   { name: 'Employees', rows: [['Employee ID', 'Name', 'Designation', 'Department', 'IRATA level', 'Shift', 'Pay type', 'Projects'], ...emp.map((e) => [e.id, e.name, e.role, e.dept, e.level, e.shift, e.pay, e.projects.join(', ')])] },
   { name: 'Projects', rows: [['Project number', 'Project name', 'Client number', 'Client name'], ...Object.entries(prj).flatMap(([p, x]) => x.clients.map((c) => [p, x.name, c, cli[c] || '']))] },
-  { name: 'Supervisors', rows: [['Supervisor ID', 'Name', 'Site'], ...Object.entries(sup).map(([id, x]) => [id, x.name, x.site])] }
+  { name: 'Supervisors', rows: [['Supervisor ID', 'Name', 'Site', 'Role'], ...Object.entries(sup).map(([id, x]) => [id, x.name, x.site, x.admin ? 'Admin' : 'Supervisor'])] }
 ])], 'anchorlog-lists.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'AnchorLog lists');
 };
 $('dropLists').onclick = () => {
@@ -1330,7 +1572,7 @@ $('backupFile').onchange = () => fromInput($('backupFile'), async (file) => {
 });
 // Changing the password and clearing the phone both ask for the current password, with the sign-in limits.
 async function confirmPw(pw) {
-  const st = throttleOf(me), rec = load(K.pw, {})[me];
+  const st = throttleOf(me), rec = recordOf(me);
   if (st.until > Date.now()) throw new Error(lockText(st.until - Date.now()));
   if (!rec || !(await matches(me, pw, rec))) { recordFail(me); throw new Error('Your current password is wrong.'); }
   clearFails(me);
@@ -1481,7 +1723,7 @@ $('checkUpdate').onclick = async () => {
 // Loading lists before signing in is only for a phone nobody has set up yet.
 function setLoginHelp() {
   const own = !!load(K.lists, null);
-  $('demoHelp').classList.toggle('hide', own);
+  $('demoHelp').classList.toggle('hide', own); $('testLogins').classList.toggle('hide', own);
   $('firstLists').classList.toggle('hide', own || Object.keys(load(K.pw, {})).length > 0);
 }
 setMode(Object.keys(load(K.pw, {})).length ? 'signin' : 'create'); setLoginHelp();

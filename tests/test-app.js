@@ -8,7 +8,7 @@ const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((co
 
 async function boot(storage = {}) {
   let html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
-  const js = ['theme.js', 'shared.js', 'sample.js', 'vendor/qrcode.js', 'authenticator.js', 'app.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+  const js = ['theme.js', 'shared.js', 'sample.js', 'vendor/qrcode.js', 'authenticator.js', 'approvals.js', 'app.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
   html = html.replace(/<script src=.*<\/script>|<link rel="stylesheet".*>/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://johannpauldonny05-code.github.io/anchorlog/', pretendToBeVisual: true });
   const w = dom.window;
@@ -144,7 +144,7 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
     const set = (id, v) => { $(w3, id).value = v; $(w3, id).dispatchEvent(new w3.Event('input', { bubbles: true })); };
     w3.eval("pickEmp('EMP-1042')");
     $(w3, 'project').value = 'P-24017'; $(w3, 'project').dispatchEvent(new w3.Event('change'));
-    set('start', '2026-08-03T07:00'); set('end', '2026-08-03T17:00');
+    const y = new Date(); y.setDate(y.getDate() - 1); const day = y.toLocaleDateString('en-CA'); set('start', day + 'T07:00'); set('end', day + 'T17:00');
     set('onRope', '4'); set('onOther', '1'); set('offRope', '2'); set('offOther', '1'); set('training', '1');
     ok('9 of 10 h blocked with a mismatch message', $(w3, 'submitLog').disabled && /1 h left to share/.test($(w3, 'bd').textContent), $(w3, 'bd').textContent);
     set('ot', '1');
@@ -157,6 +157,8 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
     $(w3, 'logForm').dispatchEvent(new w3.Event('submit', { cancelable: true })); await sleep(30);
     const e = JSON.parse(w3.localStorage.getItem('al.logs')).pop();
     ok('entry stores the five categories and OT', e.v === 2 && [e.onRope, e.onOther, e.offRope, e.offOther, e.training, e.ot].join() === '4,1,2,1,2,1' && !('rope' in e), JSON.stringify(e));
+    // Only recent days can be logged, so the entry is moved to August to check the quarter and month totals.
+    w3.localStorage.setItem('al.logs', JSON.stringify([logs[0], { ...e, start: new Date('2026-08-03T07:00').toISOString(), end: new Date('2026-08-03T17:00').toISOString() }]));
     w3.eval("go('records')"); await sleep(500);
     $(w3, 'quarter').value = '2026-Q3'; $(w3, 'quarter').dispatchEvent(new w3.Event('change'));
     const q3 = $(w3, 'irataRows').textContent;
