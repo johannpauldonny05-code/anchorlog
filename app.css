@@ -369,3 +369,11 @@ input.code{font:600 32px/1 "Barlow Condensed",sans-serif;letter-spacing:.2em;tex
 #s-auth input{margin-top:4px}
 /* the button must not cover the picture to scan */
 #authForm:has([open]) .action{position:static}
+
+/* the stages on top: tap one to go to it */
+.steps:has(button){margin:0 -2px;gap:0}
+.steps button{flex:1;background:none;border:0;padding:0 2.5px;min-height:44px;display:flex;align-items:center;color:inherit}
+.steps button i{flex:none;width:100%}.steps :is(.done,.here,.can) i{background:var(--on-slab)}
+.steps .here i{height:12px;border-radius:6px}
+.steps button:disabled{cursor:default}
+.wiz .steps:has(button){margin-top:-8px}.wiz .steps:has(button)+h1{margin-top:2px}

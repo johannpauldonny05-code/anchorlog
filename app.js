@@ -199,7 +199,7 @@ function trackBack(name) {
 }
 addEventListener('popstate', () => {
   if (skipPop) { skipPop = false; return; }
-  if ($('sheet').open) $('sheet').close();
+  if ($('sheet').open) { $('sheet').close(); deeper(); return; } // back only closes the panel
   const k = KIND[screen];
   if (k && depth() && (WIZ[k].at > 0 || WIZ[k].ret)) wizBack(k); else if (screen === 'pass') go('setup'); else if (screen === 'auth') authBack(); else if (screen !== rootScreen()) go(rootScreen());
 });
@@ -223,7 +223,7 @@ const WIZ = {
 const lastStep = (w) => w.steps.length - 1;
 // Where to carry on: the first step with something missing, or the last step.
 const firstOpen = (w) => { const p = w.problems(), i = w.steps.findIndex((x) => p.some((y) => y.at === x.id)); return i < 0 ? lastStep(w) : i; };
-function wizOpen(kind) { const w = WIZ[kind]; w.ret = false; w.at = editing && kind === 'log' ? lastStep(w) : w.resume() ? firstOpen(w) : 0; w.from = w.at; openNote(w); }
+function wizOpen(kind) { const w = WIZ[kind]; w.ret = false; w.at = editing && kind === 'log' ? lastStep(w) : w.resume() ? firstOpen(w) : 0; w.from = w.seen = w.at; openNote(w); }
 function openNote(w) { const n = $(w.form).querySelector('[data-in=check] .note'); if (n) n.open = !!n.querySelector('textarea').value.trim(); }
 function wizGo(kind, to) {
   const w = WIZ[kind], i = typeof to === 'number' ? to : w.steps.findIndex((x) => x.id === to), back = i < w.at, f = $(w.form);
@@ -251,18 +251,44 @@ function wizBack(kind) {
   let i = w.at - 1; while (i > 0 && w.steps[i].skip && w.steps[i].skip()) i--;
   if (i < 0) go(w.exit || 'home'); else wizGo(kind, i);
 }
+// The X on top clears the form and goes to the first screen. If anything is filled in, it warns first.
+const filled = (kind) => WIZ[kind].at > 0 || (kind === 'log' ? !!(editing || sel) : kind === 'bulk' ? !!$('bProject').value : updTouched);
+function leaveForm(kind) {
+  if (!filled(kind)) { startOver(kind); go('home'); return; }
+  const fix = kind === 'log' ? editing : kind === 'upd' && updEditing;
+  $('sheetBody').innerHTML = '<h2 id="sheetTitle">Go back to the home page?</h2><p>' + (fix ? 'Your changes will not be saved. The entry stays as it was.' : 'Everything you filled in here will be cleared. You will have to start again.') + '</p>' +
+    '<div class="stack"><button type="button" class="btn" data-close>No, stay here</button><button type="button" class="btn ghost danger" data-leave="' + kind + '">' + (fix ? 'Yes, do not save' : 'Yes, clear and go home') + '</button></div>';
+  $('sheet').showModal();
+}
+$('sheet').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-leave]'); if (!b) return;
+  const kind = b.dataset.leave; $('sheet').close();
+  if (!(kind === 'log' ? editing : kind === 'upd' && updEditing)) startOver(kind); // leaving a correction is dropped by go()
+  go('home');
+});
 // After a tap that answers the question, wait a moment so the choice is seen, then move on.
 function answered(kind) {
   const w = WIZ[kind], at = w.at;
   if (!w.steps[at].tap && w.steps[at].id !== 'ot') return;
   setTimeout(() => { if (screen === w.screen && w.at === at && !w.problems().some((p) => p.at === w.steps[at].id)) wizNext(kind); }, 260);
 }
+// The line of stages on top. A stage can be tapped once it has been seen and everything before it is answered,
+// so nobody lands on a question whose answer depends on one they skipped. Passwords only go back this way.
+function paintSteps(kind, problems) {
+  const w = WIZ[kind], bad = w.steps.findIndex((x) => problems.some((p) => p.at === x.id)), open = bad < 0 ? lastStep(w) : bad;
+  w.seen = Math.max(w.seen || 0, w.at);
+  $(w.q + 'Steps').innerHTML = w.steps.map((x, i) => {
+    const here = i === w.at, can = here || i < w.at || (kind !== 'pass' && i <= w.seen && i <= open), done = i < w.at || (can && i < open);
+    return '<button type="button" class="' + (here ? 'here' : done ? 'done' : can ? 'can' : '') + '" data-kind="' + kind + '" data-stage="' + i + '" aria-label="' + esc(x.q) + '"' + (here ? ' aria-current="step"' : '') + (can ? '' : ' disabled') + '><i></i></button>';
+  }).join('');
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-stage]'); if (!b) return; const w = WIZ[b.dataset.kind], i = +b.dataset.stage; if (i !== w.at) { w.ret = false; wizGo(b.dataset.kind, i); } });
 function wizPaint(kind, problems) {
   const w = WIZ[kind], st = w.steps[w.at], f = $(w.form), last = w.at === lastStep(w), mine = problems.filter((p) => p.at === st.id), first = (last ? problems : mine)[0];
   f.dataset.now = st.id;
   f.querySelectorAll('[data-in]').forEach((x) => x.classList.toggle('hide', !x.dataset.in.split(' ').includes(st.id)));
   if ($(w.q).textContent !== st.q) $(w.q).textContent = st.q;
-  $(w.q + 'Steps').innerHTML = w.steps.map((x, i) => '<i' + (i <= w.at ? ' class="on"' : '') + '></i>').join('');
+  paintSteps(kind, problems);
   const next = f.querySelector('.action [data-next]'), send = f.querySelector('.action [type=submit]'), hint = $(w.hint), wait = st.tap && mine.length;
   next.classList.toggle('hide', last); next.disabled = mine.length > 0; next.textContent = w.ret ? 'Done' : 'Next';
   send.classList.toggle('hide', !last); send.disabled = problems.length > 0;
@@ -273,9 +299,10 @@ function wizPaint(kind, problems) {
 // One line of the last screen: what was answered, and a tap to change it.
 const answerHtml = (kind, step, name, value, small) => '<button type="button" class="answer" data-kind="' + kind + '" data-jump="' + step + '"><span class="grow"><small>' + name + '</small><strong>' + esc(value) + '</strong>' + (small ? '<small>' + esc(small) + '</small>' : '') + '</span><em>Change</em></button>';
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-next],[data-back],[data-jump]');
+  const b = e.target.closest('[data-next],[data-back],[data-jump],[data-x]');
   if (b && b.dataset.next) wizNext(b.dataset.next);
   else if (b && b.dataset.back) wizBack(b.dataset.back);
+  else if (b && b.dataset.x) leaveForm(b.dataset.x);
   else if (b) { const w = WIZ[b.dataset.kind]; wizGo(b.dataset.kind, b.dataset.jump); w.ret = true; RENDER[w.screen](); }
   // A greyed-out button lets the tap through to the bar, which then points at what is missing.
   const bar = !b && e.target.closest('.action'); if (!bar || !e.target.matches('.next, .action')) return;
@@ -771,10 +798,10 @@ function showDraftNote(kind) {
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-fresh]'); if (!b) return;
-  const kind = b.dataset.fresh; clearDraft(kind);
-  if (kind === 'log') resetLog(); else if (kind === 'bulk') resetBulk(); else { resetUpd(); prefillUpd(); }
+  const kind = b.dataset.fresh; startOver(kind);
   wizOpen(kind); RENDER[WIZ[kind].screen]();
 });
+function startOver(kind) { clearDraft(kind); if (kind === 'log') resetLog(); else if (kind === 'bulk') resetBulk(); else { resetUpd(); prefillUpd(); } }
 
 // ---------- repeat the last crew ----------
 // For each project this supervisor logged on their last working day: the people with no hours today.
