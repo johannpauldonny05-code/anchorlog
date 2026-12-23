@@ -53,3 +53,12 @@ Server-side password hashing (Argon2id or PBKDF2) and lockout; MFA option; role-
 - **Clear all data (F13)** and changing the password now need the current password, with the same limits on wrong tries.
 - **Service worker (F14):** each version is cached whole and swapped in one step, so files from two versions never mix.
 - **Excel files** are read in the page with a 20 MB file limit and a 40 MB unpacked limit.
+
+## Authenticator app codes
+
+- Optional, per supervisor, turned on in Settings. When on, a 6-digit code (TOTP, RFC 6238) is needed at every sign-in, for a password change and for turning it off. A phone that is kept signed in is not asked again until that sign-in ends.
+- The key and the one-time backup number are stored encrypted (AES-GCM) with a key made from the password. A code is accepted for one 30-second step either side and only once. Five wrong codes start the same growing wait as wrong passwords, counted separately.
+- **What it cannot do yet:** the check runs on the phone. Someone who can edit the browser's storage can remove it, and "Clear all data" needs only the password. **Server**: keep the key and make the check on the office server.
+- **Same phone:** the authenticator app is meant to be on the supervisor's own phone, so whoever holds that phone unlocked may read the code too. Turning on the authenticator app's own fingerprint or face lock closes most of that gap.
+- **Lost authenticator and lost backup number:** nobody can recover the sign-in, the office included, until the server exists.
+- `vendor/qrcode.js` is qrcode-generator 2.0.4 by Kazuhiko Arase (MIT), unmodified. It draws the QR code on the phone, so the key is never sent anywhere.
