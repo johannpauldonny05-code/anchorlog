@@ -15,8 +15,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="AnchorLog">
-<script src="theme.js?v=1.2"></script>
-<link rel="stylesheet" href="app.css?v=1.2">
+<script src="theme.js?v=1.3"></script>
+<link rel="stylesheet" href="app.css?v=1.3">
 </head>
 <body>
 <noscript><p style="padding:80px 24px">AnchorLog needs JavaScript. Turn it on in your browser settings, then open the app again.</p></noscript>
@@ -62,7 +62,7 @@
       <button type="button" class="link hide" id="firstLists" data-go="setup">Office setup: load company lists</button>
       </div>
     </form>
-    <p class="foot"><span id="demoHelp">Demo IDs are SUP-07, SUP-12 and SUP-15. The first time, tap Create your password.<br></span>Everything is saved only on this phone. <span class="ver">Version 1.2 (demo)</span></p>
+    <p class="foot"><span id="demoHelp">Demo IDs are SUP-07, SUP-12 and SUP-15. The first time, tap Create your password.<br></span>Everything is saved only on this phone. <span class="ver">Version 1.3 (demo)</span></p>
   </main>
 </section>
 
@@ -86,14 +86,14 @@
     <div id="crew"></div>
     <button class="goto hide" id="hSend" data-go="records"></button>
     <div class="tip hide" id="installTip"></div>
-    <p class="foot"><span class="ver">Version 1.2 (demo)</span></p>
+    <p class="foot"><span class="ver">Version 1.3 (demo)</span></p>
   </main>
 </section>
 
 <!-- LOG HOURS: one question at a time -->
 <section class="screen wizard" id="s-log" aria-labelledby="t-log">
   <header class="slab wiz">
-    <div class="bar"><button type="button" class="back" data-back="log" aria-label="Back one step"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span class="kick" id="t-log">Log hours</span><button type="button" class="back" data-go="home" aria-label="Close and go to the first screen"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="bar"><button type="button" class="back" data-back="log" aria-label="Back to the home page"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span class="kick" id="t-log">Log hours</span><span class="back"></span></div>
     <div class="steps" id="lQSteps" role="group" aria-label="Stages"></div>
     <h1 id="lQ" aria-live="polite"></h1>
     <p class="sub" id="lBy"></p>
@@ -147,7 +147,7 @@
 <!-- BULK LOG: the same questions for a whole crew -->
 <section class="screen wizard" id="s-bulk" aria-labelledby="t-bulk">
   <header class="slab wiz">
-    <div class="bar"><button type="button" class="back" data-back="bulk" aria-label="Back one step"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span class="kick" id="t-bulk">Bulk log</span><button type="button" class="back" data-go="home" aria-label="Close and go to the first screen"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="bar"><button type="button" class="back" data-back="bulk" aria-label="Back to the home page"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span class="kick" id="t-bulk">Bulk log</span><span class="back"></span></div>
     <div class="steps" id="bQSteps" role="group" aria-label="Stages"></div>
     <h1 id="bQ" aria-live="polite"></h1>
     <p class="sub" id="bBy"></p>
@@ -200,7 +200,7 @@
 <!-- DAILY UPDATE: matches the WhatsApp daily report -->
 <section class="screen wizard" id="s-update" aria-labelledby="t-update">
   <header class="slab wiz">
-    <div class="bar"><button type="button" class="back" data-back="upd" aria-label="Back one step"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span class="kick" id="t-update">Site update</span><button type="button" class="back" data-go="home" aria-label="Close and go to the first screen"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="bar"><button type="button" class="back" data-back="upd" aria-label="Back to the home page"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span class="kick" id="t-update">Site update</span><span class="back"></span></div>
     <div class="steps" id="uQSteps" role="group" aria-label="Stages"></div>
     <h1 id="uQ" aria-live="polite"></h1>
     <p class="sub" id="uBy"></p>
@@ -302,7 +302,7 @@
     </details>
     <button type="button" class="setlink" data-signed data-go="auth"><span>Authenticator app</span><span class="hint" id="authNow"></span></button>
     <details class="note setrow"><summary>App version</summary>
-      <p style="margin:0 0 14px"><span class="ver">Version 1.2 (demo)</span></p>
+      <p style="margin:0 0 14px"><span class="ver">Version 1.3 (demo)</span></p>
       <button type="button" class="btn ghost" id="checkUpdate">Check for an update</button>
     </details>
     <details class="note setrow"><summary>For the office</summary>
@@ -373,9 +373,9 @@
 </div></div>
 <div class="toast hide" id="toast" role="status"></div>
 
-<script src="shared.js?v=1.2" defer></script>
-<script src="vendor/qrcode.js?v=1.2" defer></script>
-<script src="authenticator.js?v=1.2" defer></script>
-<script src="app.js?v=1.2" defer></script>
+<script src="shared.js?v=1.3" defer></script>
+<script src="vendor/qrcode.js?v=1.3" defer></script>
+<script src="authenticator.js?v=1.3" defer></script>
+<script src="app.js?v=1.3" defer></script>
 </body>
 </html>

@@ -81,6 +81,25 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await p.context().close();
   }
 
+  async function stages() {
+    const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', -1)] }), on = (s, n) => p.locator('#' + s + ' button').nth(n), draft = (k) => p.evaluate((x) => !!((JSON.parse(localStorage.getItem('al.drafts')) || {})['SUP-07'] || {})[x], k), tap = async (l) => { await l.click(); await p.waitForTimeout(350); };
+    await go(p, 'log'); ok('stages not reached yet cannot be tapped', await p.locator('#lQSteps button').count() === 6 && await p.locator('#lQSteps button:enabled').count() === 1);
+    await p.click('[data-back=log]'); await p.waitForTimeout(300); ok('the arrow goes home at once when nothing is filled in', await p.isVisible('#s-home') && !(await p.isVisible('#sheet')));
+    await go(p, 'log'); await p.click('#results [data-emp=EMP-1057]'); await p.waitForTimeout(700); await next(p); await p.click('#split [data-fill=onRope]'); await next(p);
+    await tap(on('lQSteps', 0)); ok('tapping a stage goes back to it', await at_(p) === 'who'); await tap(on('lQSteps', 3)); ok('and forward to one already reached', await at_(p) === 'ot' && await p.isDisabled('#lQSteps button:last-child'));
+    await tap(on('lQSteps', 2)); await p.fill('#onRope', '3'); ok('a gap in the answers closes the stages after it', await on('lQSteps', 3).isDisabled()); await shot(p, 'stages');
+    await p.click('[data-back=log]'); ok('with answers, the arrow warns first', await p.isVisible('#sheet') && /home page/.test(await p.textContent('#sheet')) && /cleared/.test(await p.textContent('#sheet'))); await shot(p, 'leave');
+    await p.click('#sheet [data-close]'); ok('staying keeps everything', await at_(p) === 'work' && await p.inputValue('#onRope') === '3');
+    await p.click('[data-back=log]'); await p.goBack(); await p.waitForTimeout(350); ok('the phone\'s back button only closes the warning', !(await p.isVisible('#sheet')) && await at_(p) === 'work');
+    await p.click('[data-back=log]'); await p.click('[data-leave]'); await p.waitForTimeout(500); ok('leaving goes home and clears it', await p.isVisible('#s-home') && !(await draft('log')));
+    await go(p, 'log'); ok('the next one starts empty', await at_(p) === 'who' && await p.locator('#results [aria-pressed=true]').count() === 0 && await p.inputValue('#onRope') === '' && !(await p.isVisible('#logDraft')));
+    await home(p); await go(p, 'bulk'); await p.click('[data-opt=bProject][data-v="P-24031"]'); await p.waitForTimeout(700); await p.click('[data-back=bulk]'); await p.click('[data-leave]'); await p.waitForTimeout(500); await go(p, 'bulk'); ok('the same for Bulk log', await at_(p) === 'project' && !(await p.inputValue('#bProject')) && !(await draft('bulk')));
+    await home(p); await go(p, 'update'); await next(p); await p.fill('#uJob', 'ZZ1'); await p.click('[data-back=upd]'); await p.click('[data-leave]'); await p.waitForTimeout(500); await go(p, 'update'); ok('and for Site update', await at_(p) === 'day' && await p.inputValue('#uJob') !== 'ZZ1' && !(await draft('upd')));
+    await home(p); await go(p, 'log'); await p.click('#results [data-emp=EMP-1057]'); await p.waitForTimeout(600); await home(p); await tab(p, 'records'); await open(p, 'a'); await p.click('#recList [data-act=edit][data-id=a]'); await p.waitForTimeout(500); await p.click('[data-back=log]'); ok('leaving a correction says the entry stays', /stays as it was/.test(await p.textContent('#sheet')));
+    await p.click('[data-leave]'); await p.waitForTimeout(500); ok('and keeps the entry and the other unfinished one', (await logs(p))[0].onRope === 8 && await draft('log'));
+    await p.context().close();
+  }
+
   async function look() {
     const p = await phone({}); await tab(p, 'setup'); await unfold(p); const css = (e, k) => p.locator(e).first().evaluate((x, y) => getComputedStyle(x)[y], k);
     await p.click('[data-look=mode][data-v=dark]'); ok('dark mode can be chosen', await css('body', 'backgroundColor') === 'rgb(20, 21, 18)' && await p.locator('[data-v=dark]').getAttribute('aria-pressed') === 'true');
@@ -425,7 +444,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
 
   const run = async (fn) => { try { await fn(); } catch (e) { ok(fn.name + ' finished', false, e.message.split('\n').slice(0, 3).join(' ')); } };
   const only = (process.argv[4] || '').split(',').filter(Boolean), pick = (fn) => !only.length || only.includes(fn.name); // optional: names of the groups to run
-  await Promise.all([journeys, look, correcting, reports, lists, sending, account, dark, controls, failures, sizes, authenticator].filter(pick).map(run));
+  await Promise.all([journeys, stages, look, correcting, reports, lists, sending, account, dark, controls, failures, sizes, authenticator].filter(pick).map(run));
   if (pick(updates)) await run(updates); // on its own: it changes what the server sends
   ok('no page errors', !errors.length, errors.join(' | '));
   console.log(`\n${pass} passed, ${fail} failed`);
