@@ -51,24 +51,25 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await go(p, 'log'); ok('Log hours opens on one question', await p.textContent('#lQ') === 'Who worked?' && await p.locator('#logForm > section:visible').count() === 1 && !(await p.isVisible('#logForm .action')));
     ok('the last person logged comes first', /Priya Nair/.test(await p.locator('#results button').first().textContent()));
     await p.click('#results [data-emp=EMP-1103]'); await p.waitForTimeout(700); ok('choosing a person moves on by itself', await at_(p) === 'when' && /Ahmed Hassan/.test(await p.textContent('#lBy')));
-    await p.click('[data-when=yest]'); await next(p); ok('then the kind of work, as pictures', await at_(p) === 'work' && await p.locator('#split .choice:visible .pic').count() === 5 && await p.locator('#split input:visible').count() === 0);
-    await p.click('#split [data-one=offRope]'); await p.waitForTimeout(700); ok('one tap gives it the whole shift', await at_(p) === 'ot' && await p.inputValue('#offRope') === '10' && await p.locator('#split .choice:visible').count() === 0);
+    await p.click('[data-when=yest]'); await next(p); ok('then the hours, split over five pictures straight away', await at_(p) === 'work' && await p.locator('#split .pic:visible').count() === 5 && await p.locator('#split input:visible').count() === 5 && await p.isDisabled('#s-log [data-next]') && /10 h to share/.test(await p.textContent('#bd')));
+    await p.click('#split .stepper:has(#onRope) [data-step="1"]'); ok('it says how much is left', /^9 h left to share/.test(await p.textContent('#bd')) && /Add 9 h/.test(await p.textContent('#split [data-fill=offRope]')));
+    await p.click('#split [data-fill=offRope]'); ok('tapping a picture puts the rest there', await p.inputValue('#offRope') === '9' && await p.isEnabled('#s-log [data-next]')); await next(p);
     await p.click('#split [data-ot="1"]'); await p.click('#split .stepper:has(#ot) [data-step="1"]'); await p.waitForTimeout(500); ok('Yes to overtime asks how many hours', await at_(p) === 'ot' && await p.inputValue('#ot') === '2');
     await next(p); if (await at_(p) === 'project') { await p.locator('#projectBox [data-opt]').first().click(); await p.waitForTimeout(600); if (await at_(p) === 'project') { await p.locator('#clientBox [data-opt]').first().click(); await p.waitForTimeout(600); } }
-    ok('the last screen sums it up', await at_(p) === 'check' && /10 h.*Ahmed Hassan.*07:00 to 17:00.*Offshore on rope 10 h.*2 h/.test(await p.textContent('#lCheck')) && await p.isEnabled('#submitLog'), await p.textContent('#lCheck'));
+    ok('the last screen sums it up', await at_(p) === 'check' && /10 h.*Ahmed Hassan.*07:00 to 17:00.*Onshore on rope 1 h, Offshore on rope 9 h.*2 h/.test(await p.textContent('#lCheck')) && await p.isEnabled('#submitLog'), await p.textContent('#lCheck'));
     await p.click('[data-jump=when]'); await p.waitForTimeout(350); await p.fill('#end', key(at(-1, 1)) + 'T19:00'); await next(p);
-    ok('changing the time comes straight back, and the work follows', await at_(p) === 'check' && await p.inputValue('#offRope') === '12');
+    ok('a longer time asks for the extra hours, then comes straight back', await at_(p) === 'work' && /^2 h left/.test(await p.textContent('#bd'))); await p.click('#split .stepper:has(#offRope) [data-step="1"]'); await p.click('#split .stepper:has(#offRope) [data-step="1"]'); await next(p); ok('and is back at the check', await at_(p) === 'check');
     await p.goBack(); await p.waitForTimeout(400); ok('the phone\'s back button goes back one question', await at_(p) === 'project' || await at_(p) === 'ot', await at_(p));
     await to(p, 'log', 'check'); await p.click('#submitLog'); await p.waitForTimeout(400);
-    let l = (await logs(p)).pop(); ok('saved in the same format as before', l.v === 2 && [l.onRope, l.onOther, l.offRope, l.offOther, l.training, l.ot].join() === '0,0,12,0,0,2' && l.empId === 'EMP-1103' && l.by === 'SUP-07');
+    let l = (await logs(p)).pop(); ok('saved in the same format as before', l.v === 2 && [l.onRope, l.onOther, l.offRope, l.offOther, l.training, l.ot].join() === '1,0,11,0,0,2' && l.empId === 'EMP-1103' && l.by === 'SUP-07');
     await home(p); ok('it shows on the first screen', /Done today 1 person/.test(await p.textContent('#dayTotal')) && await p.locator('#crew details').count() === 1);
 
     await go(p, 'bulk'); ok('Bulk log starts with the project', await p.textContent('#bQ') === 'Which project?');
     await p.click('[data-opt=bProject][data-v="P-24031"]'); await p.waitForTimeout(700); await next(p); ok('then who worked', await at_(p) === 'who' && await p.isDisabled('#s-bulk [data-next]'));
-    await p.click('#bAll'); await next(p); await p.click('#bHours [data-one=onOther]'); await p.waitForTimeout(700); await p.click('#bHours [data-ot="0"]'); await p.waitForTimeout(700);
+    await p.click('#bAll'); await next(p); await p.fill('#bHours [data-f=onRope]', '6'); await p.click('#bHours [data-fill=onOther]'); await next(p); await p.click('#bHours [data-ot="0"]'); await p.waitForTimeout(700);
     ok('the crew check lists everyone', await at_(p) === 'check' && await p.locator('#bList [data-row]:visible').count() === 3 && await p.isEnabled('#submitBulk') && await p.locator('#bList input[type=checkbox]:visible').count() === 0, await p.textContent('#bulkHint'));
-    await p.click('[data-adjust=EMP-1121]'); await p.fill('[data-own=EMP-1121] [data-f=end]', key(at(0, 1)) + 'T12:00'); await p.waitForTimeout(100);
-    ok('one person can have different hours', await p.inputValue('[data-own=EMP-1121] [data-f=onOther]') === '5' && await p.isEnabled('#submitBulk'));
+    await p.click('[data-adjust=EMP-1121]'); await p.fill('[data-own=EMP-1121] [data-f=end]', key(at(0, 1)) + 'T12:00'); await p.fill('[data-own=EMP-1121] [data-f=onRope]', ''); await p.fill('[data-own=EMP-1121] [data-f=onOther]', '5'); await p.waitForTimeout(100);
+    ok('one person can have different hours', await p.isEnabled('#submitBulk'));
     await p.click('#submitBulk'); await p.waitForTimeout(300); ok('all are saved', (await logs(p)).length === 5 && (await logs(p)).find((x) => x.empId === 'EMP-1121').onOther === 5);
     await home(p);
 
@@ -111,7 +112,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     ok('double logging blocked in the single form', /already logged/i.test(await p.textContent('#clash')) && await p.isDisabled('#submitLog'));
     await p.click('[data-when=yest]'); await p.click('[data-when=night]');
     ok('night shortcut ends the next day', (await p.inputValue('#start')).endsWith('T19:00') && (await p.inputValue('#end')).endsWith('T05:00') && (await p.inputValue('#end')).slice(0, 10) > (await p.inputValue('#start')).slice(0, 10));
-    await to(p, 'log', 'work'); await p.click('[data-many]'); await p.fill('#onRope', '6'); await p.click('#split [data-fill=onOther]');
+    await to(p, 'log', 'work'); await p.fill('#onRope', '6'); await p.click('#split [data-fill=onOther]');
     ok('fill puts the missing hours in one category', await p.inputValue('#onOther') === '4' && await p.isDisabled('#split [data-fill=onOther]'));
     await to(p, 'log', 'when'); await p.fill('#start', '2099-01-01T07:00'); await p.fill('#end', '2099-01-01T17:00');
     ok('a start after today is blocked', /can't be after today/.test(await p.textContent('#submitHint')));
@@ -255,7 +256,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await go(p, 'log'); await p.fill('#q', 'priya'); await p.click('#results [data-emp]'); await p.waitForTimeout(600);
     await p.click('[data-when=today]'); await p.fill('#start', key(at(0, 1)) + 'T07:00'); await p.fill('#end', key(at(0, 1)) + 'T09:30');
     ok('big times follow the picker', /07:00/.test(await p.textContent('#logForm .tile:first-child b')) && await p.textContent('#durLabel') === '2.5 h');
-    await next(p); await p.click('[data-many]');
+    await next(p);
     const plus = '#split .stepper:has(#onRope) [data-step="1"]'; await p.click(plus); await p.click(plus); await p.click(plus);
     ok('plus stops on the exact total', await p.inputValue('#onRope') === '2.5' && /2.5 h of 2.5 h/.test(await p.textContent('#bd')));
     await p.click('#split .stepper:has(#onRope) [data-step="-1"]'); ok('minus takes an hour off', await p.inputValue('#onRope') === '1.5');
@@ -308,7 +309,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
       };
       for (const s of ['home', 'records', 'setup', 'pass', 'auth']) { await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(350); await unfold(p); await look(s); }
       await p.evaluate(() => { go('log'); pickEmp('EMP-1230'); });
-      for (const s of ['who', 'when', 'work', 'ot', 'project', 'check']) { await to(p, 'log', s); if (s === 'work') { await look('log-work1'); await p.click('[data-many]'); } if (s === 'ot') await p.click('#split [data-ot="1"]'); await look('log-' + s); }
+      for (const s of ['who', 'when', 'work', 'ot', 'project', 'check']) { await to(p, 'log', s); if (s === 'work') await p.click('#split .stepper:has(#onRope) [data-step="1"]'); if (s === 'ot') await p.click('#split [data-ot="1"]'); await look('log-' + s); }
       await p.evaluate(() => { go('bulk'); }); await p.click('[data-opt=bProject][data-v="P-24031"]'); await p.waitForTimeout(600);
       for (const s of ['project', 'when', 'who', 'work', 'ot', 'check']) { await to(p, 'bulk', s); if (s === 'who') { await p.click('#bAll'); await p.click('[data-pick="EMP-1121"]'); } if (s === 'check') await p.click('[data-adjust="EMP-1215"]'); await look('bulk-' + s); }
       await p.evaluate(() => { go('update'); }); for (const s of ['day', 'site', 'times', 'crew', 'done']) { await to(p, 'upd', s); await look('upd-' + s); }

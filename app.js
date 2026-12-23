@@ -210,10 +210,10 @@ addEventListener('popstate', () => {
 const KIND = { log: 'log', bulk: 'bulk', update: 'upd', pass: 'pass' };
 const WIZ = {
   log: { form: 'logForm', screen: 'log', q: 'lQ', hint: 'submitHint', at: 0, problems: () => check().problems, resume: () => !!sel, steps: [
-    { id: 'who', q: 'Who worked?', tap: true }, { id: 'when', q: 'When did they work?' }, { id: 'work', q: 'What work?', tap: true, box: 'split' }, { id: 'ot', q: 'Any overtime?' },
+    { id: 'who', q: 'Who worked?', tap: true }, { id: 'when', q: 'When did they work?' }, { id: 'work', q: 'Share the hours' }, { id: 'ot', q: 'Any overtime?' },
     { id: 'project', q: 'Which project?', tap: true, skip: () => !!sel && projectsOf(emp(sel)).length === 1 && !!$('client').value }, { id: 'check', q: 'Is this right?' }] },
   bulk: { form: 'bulkForm', screen: 'bulk', q: 'bQ', hint: 'bulkHint', at: 0, problems: () => bulkProblems(liveLogs()), resume: () => !!$('bProject').value, steps: [
-    { id: 'project', q: 'Which project?', tap: true }, { id: 'when', q: 'When did they work?' }, { id: 'who', q: 'Who worked?' }, { id: 'work', q: 'What work?', tap: true, box: 'bHours' }, { id: 'ot', q: 'Any overtime?' }, { id: 'check', q: 'Is this right?' }] },
+    { id: 'project', q: 'Which project?', tap: true }, { id: 'when', q: 'When did they work?' }, { id: 'who', q: 'Who worked?' }, { id: 'work', q: 'Share the hours' }, { id: 'ot', q: 'Any overtime?' }, { id: 'check', q: 'Is this right?' }] },
   upd: { form: 'updForm', screen: 'update', q: 'uQ', hint: 'updHint', at: 0, problems: () => updProblems(), resume: () => !!draftNote.upd, steps: [
     { id: 'day', q: 'Which shift?' }, { id: 'site', q: 'Which site?' }, { id: 'times', q: 'What times?' }, { id: 'crew', q: 'How many people?' }, { id: 'done', q: 'What was done today?' }] },
   // check: runs before Next leaves the step, and stops there if it throws. To ask for more proof, add a step to this list.
@@ -241,7 +241,7 @@ async function wizNext(kind) {
     try { await w.steps[w.at].check(); } catch (e) { w.fail(e); return; } finally { w.busy = false; }
     if (screen !== w.screen || w.steps[w.at].id !== here) return;
   }
-  if (w.ret) { w.ret = false; wizGo(kind, firstOpen(w)); return; }
+  if (w.ret) { wizGo(kind, firstOpen(w)); return; } // on to anything the change left open, then back to the last step
   let i = w.at + 1; while (i < lastStep(w) && w.steps[i].skip && w.steps[i].skip()) i++;
   wizGo(kind, Math.min(i, lastStep(w)));
 }
@@ -263,7 +263,7 @@ function wizPaint(kind, problems) {
   f.querySelectorAll('[data-in]').forEach((x) => x.classList.toggle('hide', !x.dataset.in.split(' ').includes(st.id)));
   if ($(w.q).textContent !== st.q) $(w.q).textContent = st.q;
   $(w.q + 'Steps').innerHTML = w.steps.map((x, i) => '<i' + (i <= w.at ? ' class="on"' : '') + '></i>').join('');
-  const next = f.querySelector('.action [data-next]'), send = f.querySelector('.action [type=submit]'), hint = $(w.hint), wait = st.tap && mine.length && !(st.box && $(st.box).dataset.multi);
+  const next = f.querySelector('.action [data-next]'), send = f.querySelector('.action [type=submit]'), hint = $(w.hint), wait = st.tap && mine.length;
   next.classList.toggle('hide', last); next.disabled = mine.length > 0; next.textContent = w.ret ? 'Done' : 'Next';
   send.classList.toggle('hide', !last); send.disabled = problems.length > 0;
   hint.textContent = first ? first.t : ''; hint.classList.toggle('hide', !first); hint.dataset.at = first ? first.at : '';
@@ -441,7 +441,7 @@ function resetLog() {
   const s = new Date(); s.setHours(7, 0, 0, 0); const en = new Date(s); en.setHours(17, 0);
   $('start').value = localInput(s); $('end').value = localInput(en);
   [...CATS.map((c) => c.k), 'ot', 'remarks'].forEach((k) => $(k).value = '');
-  delete $('split').dataset.multi; $('rc').textContent = '0 / 500 characters'; $('project').value = '';
+  $('rc').textContent = '0 / 500 characters'; $('project').value = '';
   $('logErr').classList.add('hide');
   fillProjects();
 }
@@ -529,15 +529,14 @@ function putRest(input, c) { input.value = round2(num(input.value) + c.d - c.sum
 // Updates the rope, the running total and the "put the rest here" labels of one set of hours.
 function showBreakdown(box, c) {
   const d = Math.max(c.d, 0), left = round2(d - c.sum), good = c.d > 0 && Math.abs(c.sum - c.d) < 0.001, el = box.querySelector('[data-bd]'), can = c.d > 0 && c.d <= 24 && left > 0;
-  if (good && el.classList.contains('bad')) buzz(15);
-  el.className = 'sum ' + (good ? 'good' : c.sum > d ? 'bad' : c.sum ? 'bad' : '');
-  el.textContent = good ? '✓ ' + fmtH(c.sum) + ' of ' + fmtH(d) : c.sum > d ? 'Too many hours: take off ' + fmtH(-left) : c.sum ? 'Missing hours: ' + fmtH(left) + ' more' : 'Share ' + fmtH(d) + ' between the kinds of work.';
+  if (good && !el.classList.contains('good')) buzz(15);
+  el.className = 'sum ' + (good ? 'good' : c.sum > d ? 'bad' : '');
+  el.textContent = good ? '✓ ' + fmtH(c.sum) + ' of ' + fmtH(d) : c.sum > d ? 'Too many hours: take off ' + fmtH(-left) : c.sum ? fmtH(left) + ' left to share' : fmtH(d) + ' to share';
   const set = (i, h) => { i.style.setProperty('--h', h); i.classList.toggle('z', !(h > 0)); };
   CATS.forEach((x) => set(box.querySelector('.rope .k-' + x.k), c.split[x.k])); set(box.querySelector('.rope .k-rest'), Math.max(left, 0));
-  box.classList.toggle('multi', !!box.dataset.multi); box.classList.toggle('hasot', c.ot > 0);
-  box.querySelectorAll('[data-one]').forEach((b) => b.setAttribute('aria-pressed', c.split[b.dataset.one] > 0));
+  box.classList.toggle('hasot', c.ot > 0);
   box.querySelectorAll('[data-ot]').forEach((b) => b.setAttribute('aria-pressed', (b.dataset.ot === '1') === c.ot > 0));
-  box.querySelectorAll('[data-fill]').forEach((b) => { b.disabled = !can; b.querySelector('small').textContent = can ? '+ ' + fmtH(left) : ''; });
+  box.querySelectorAll('[data-fill]').forEach((b) => { b.disabled = !can; b.querySelector('small').textContent = can ? 'Add ' + fmtH(left) : ''; });
   box.querySelector('[data-oterr]').classList.toggle('hide', !(c.d > 0 && c.ot > c.d + 0.001));
 }
 const stepperHtml = (v, k, label, id) => '<span class="stepper"><button type="button" data-step="-1" aria-label="Less ' + label + '">−</button><input data-f="' + k + '"' + (id ? ' id="' + k + '"' : '') + ' value="' + esc(v[k]) + '" type="number" inputmode="decimal" min="0" step="0.5" placeholder="0" aria-label="' + label + ' hours"><button type="button" data-step="1" aria-label="More ' + label + '">+</button></span>';
@@ -546,31 +545,18 @@ const LAND = '<path d="M2 29h28"/>', SEA = '<path d="M2 28q3.500-3 7 0t7 0 7 0 7
 const ROPER = '<path d="M7 2v21M19 2v7M19 16v5l-6 3M19 21l5 4M19 17l-8-1"/><circle cx="19" cy="12" r="3"/>', WORKER = '<circle cx="16" cy="6" r="3.300"/><path d="M16 10v8l-4 7M16 18l4 7M8 15l8-3 8 3"/>';
 const pic = (d) => '<svg class="pic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
 const WORK_PIC = { onRope: ROPER + LAND, onOther: WORKER + LAND, offRope: ROPER + SEA, offOther: WORKER + SEA, training: '<path d="M16 6L2 13l14 7 14-7zM8 16.500V23c4 4 12 4 16 0v-6.500M30 13v8"/>' };
-// The five IRATA kinds of work, then overtime. Most shifts are one kind, so one tap gives it all the hours;
-// "More than one kind" opens the split. Used for one person, for a group and for each person with different hours.
+// The five IRATA kinds of work, then overtime. Most shifts mix them, so all five are there with their hours; tapping a
+// picture puts the hours still left on it. Used for one person, for a group and for each person with different hours.
 function hoursHtml(v, ids) {
-  return '<div data-part="work"><div class="choices">' + CATS.map((c) => '<button type="button" class="choice" data-one="' + c.k + '"><span class="picbox k-' + c.k + '">' + pic(WORK_PIC[c.k]) + '</span><span>' + c.label + '</span></button>').join('') + '</div><button type="button" class="btn ghost ask-many" data-many>More than one kind of work</button>' +
-    '<div class="many"><div class="ropewrap" aria-hidden="true"><div class="rope big">' + CATS.map((c) => '<i class="z k-' + c.k + '" style="--h:0"></i>').join('') + '<i class="k-rest" style="--h:1"></i></div></div><p class="sum" data-bd' + (ids ? ' id="bd"' : '') + ' role="status"></p>' +
-    CATS.map((c) => '<div class="split"><button type="button" class="put" data-fill="' + c.k + '"><span class="picbox k-' + c.k + '">' + pic(WORK_PIC[c.k]) + '</span><span>' + c.label + '<small></small></span></button>' + stepperHtml(v, c.k, c.label, ids) + '</div>').join('') + '<button type="button" class="link" data-single>Only one kind of work</button></div></div>' +
+  return '<div data-part="work"><div class="share"><div class="ropewrap" aria-hidden="true"><div class="rope big">' + CATS.map((c) => '<i class="z k-' + c.k + '" style="--h:0"></i>').join('') + '<i class="k-rest" style="--h:1"></i></div></div><p class="sum" data-bd' + (ids ? ' id="bd"' : '') + ' role="status"></p></div>' +
+    CATS.map((c) => '<div class="split"><button type="button" class="put" data-fill="' + c.k + '"><span class="picbox k-' + c.k + '">' + pic(WORK_PIC[c.k]) + '</span><span>' + c.label + '<small></small></span></button>' + stepperHtml(v, c.k, c.label, ids) + '</div>').join('') + '</div>' +
     '<div data-part="ot"><p class="otask">Overtime?</p><div class="seg big" role="group" aria-label="Overtime"><button type="button" data-ot="0">No</button><button type="button" data-ot="1">Yes</button></div><div class="othours"><div class="split"><span class="put"><span>Overtime hours<small>Already counted in the total</small></span></span>' + stepperHtml(v, 'ot', 'Overtime', ids) + '</div></div><div class="err hide" data-oterr' + (ids ? ' id="otErr"' : '') + '>Overtime can\'t be more than the total time.</div></div>';
 }
-// When one kind of work is chosen it always gets the whole shift, also after the times change. Returns true if it changed a box.
-function settle(box, c) {
-  const picks = CATS.filter((x) => c.split[x.k] > 0);
-  if (picks.length > 1) box.dataset.multi = '1';
-  if (box.dataset.multi || picks.length !== 1 || !(c.d > 0 && c.d <= 24) || Math.abs(c.sum - c.d) < 0.001) return false;
-  box.querySelector('[data-f="' + picks[0].k + '"]').value = round2(c.d); return true;
-}
-const hoursIn = (box) => box.dataset.own ? personHours(box.dataset.own) : box.id === 'bHours' ? hoursOf(groupHours()) : check();
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-one],[data-many],[data-single],[data-ot]'); if (!b) return;
-  const box = b.closest('[data-own], #split, #bHours'), kind = box.id === 'split' ? 'log' : 'bulk', d = b.dataset;
-  const set = (k, v) => { const i = box.querySelector('[data-f="' + k + '"]'); if (i.value === String(v)) return; i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
-  if (d.one) { CATS.forEach((c) => { if (c.k !== d.one) set(c.k, ''); }); const h = hoursIn(box).d; set(d.one, h > 0 ? round2(h) : ''); }
-  else if (d.ot) set('ot', d.ot === '1' ? num(box.querySelector('[data-f=ot]').value) || 1 : '');
-  else if ('many' in d) { box.dataset.multi = '1'; RENDER[screen](); return; }
-  else { delete box.dataset.multi; CATS.forEach((c) => set(c.k, '')); RENDER[screen](); return; }
-  if (!box.dataset.own && (d.one || d.ot === '0')) answered(kind);
+  const b = e.target.closest('[data-ot]'); if (!b) return;
+  const box = b.closest('[data-own], #split, #bHours'), i = box.querySelector('[data-f=ot]'), v = b.dataset.ot === '1' ? num(i.value) || 1 : '';
+  if (i.value !== String(v)) { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }
+  if (!box.dataset.own && !v) answered(box.id === 'split' ? 'log' : 'bulk');
 });
 $('split').innerHTML = hoursHtml(Object.fromEntries([...CATS.map((c) => c.k), 'ot'].map((k) => [k, ''])), true);
 // The big times and dates are text; the phone's own date and time picker sits invisibly on top.
@@ -596,7 +582,7 @@ const spanText = (a, b) => fmtDay(a) + ', ' + fmtT(a) + ' to ' + (dayKey(a) === 
 const workText = (split) => CATS.filter((c) => split[c.k] > 0).map((c) => c.label + ' ' + fmtH(split[c.k])).join(', ') || 'Not chosen';
 function renderLog() {
   renderSearch();
-  let c = check(); if (settle($('split'), c)) c = check();
+  const c = check();
   const e = sel && emp(sel), a = parseLocal($('start').value), b = parseLocal($('end').value);
   $('lBy').textContent = e && WIZ.log.steps[WIZ.log.at].id !== 'who' ? [e.name, e.level, e.role].filter(Boolean).join(' · ') : '';
   $('timeErr').classList.toggle('hide', c.d > 0);
@@ -767,7 +753,7 @@ const DRAFTS = {
   }
 };
 function setGroup(g) {
-  $('bStart').value = g.start; $('bEnd').value = g.end; delete $('bHours').dataset.multi;
+  $('bStart').value = g.start; $('bEnd').value = g.end;
   $('bHours').innerHTML = hoursHtml(g); $('bRemarks').value = g.remarks || ''; $('bRc').textContent = $('bRemarks').value.length + ' / 500 characters';
   renderBulkList();
 }
@@ -834,7 +820,7 @@ function resetBulk() {
   bulk = { picked: new Set(), own: {} };
   $('bProject').innerHTML = '<option value="">Select project</option>' + Object.keys(PRJ).map((p) => '<option value="' + esc(p) + '">' + esc(both(p, prjName(p))) + '</option>').join('');
   const s = new Date(); s.setHours(7, 0, 0, 0); const en = new Date(s); en.setHours(17, 0);
-  $('bStart').value = localInput(s); $('bEnd').value = localInput(en); delete $('bHours').dataset.multi;
+  $('bStart').value = localInput(s); $('bEnd').value = localInput(en);
   $('bHours').innerHTML = hoursHtml(NO_HOURS); $('bRemarks').value = '';
   $('bRc').textContent = '0 / 500 characters';
   $('bulkErr').classList.add('hide');
@@ -901,7 +887,7 @@ function bulkProblems(logs) {
   return p;
 }
 function renderBulk() {
-  const logs = liveLogs(), n = bulk.picked.size; let g = hoursOf(groupHours()); if (settle($('bHours'), g)) g = hoursOf(groupHours());
+  const logs = liveLogs(), n = bulk.picked.size, g = hoursOf(groupHours());
   $('bBy').textContent = WIZ.bulk.at ? prjName($('bProject').value) || $('bProject').value : '';
   $('bTimeErr').classList.toggle('hide', g.d > 0);
   $('bDur').textContent = g.d > 0 ? fmtH(g.d) : '–';
@@ -915,7 +901,7 @@ function renderBulk() {
     const id = row.dataset.row, h = personHours(id), clash = clashOf(id, h, logs), st = row.querySelector('[data-status]'), box = row.querySelector('[data-own]');
     st.className = clash ? 'warn' : 'by';
     st.textContent = clash ? clashText(clash) : bulk.picked.has(id) && h.d > 0 ? (bulk.own[id] ? 'Own hours, ' : '') + fmtT(h.a) + '–' + fmtT(h.b) + ', ' + fmtH(h.d) : '';
-    if (box) { const own = bulk.own[id]; if (settle(box, h)) { CATS.forEach((c) => { own[c.k] = box.querySelector('[data-f="' + c.k + '"]').value; }); showBreakdown(box, personHours(id)); } else showBreakdown(box, h); }
+    if (box) showBreakdown(box, h);
   });
   paintTiles();
   const p = bulkProblems(logs);
