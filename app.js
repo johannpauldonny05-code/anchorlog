@@ -23,7 +23,7 @@ const DEMO = { sup: {
 let SUP, EMP, PRJ, CLI;
 
 // ---------- storage ----------
-const K = { pw: 'al.passwords', logs: 'al.logs', upd: 'al.updates', sess: 'al.session', lists: 'al.lists', drafts: 'al.drafts', sent: 'al.sent', throttle: 'al.throttle', tip: 'al.tip' };
+const K = { pw: 'al.passwords', logs: 'al.logs', upd: 'al.updates', sess: 'al.session', lists: 'al.lists', drafts: 'al.drafts', sent: 'al.sent', throttle: 'al.throttle', tip: 'al.tip', auth: 'al.authenticator' };
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
 // Losing an entry gets the full error screen. Losing a draft only gets a message, because it is saved on every key press.
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { if (k === K.logs || k === K.upd) showFault('storage'); else toast('Could not save on this phone. Its storage is full or blocked.'); return false; } };
@@ -125,6 +125,7 @@ function splitProblems(total, split, ot) {
 // ---------- state ----------
 let me = null; // supervisor id
 let mode = 'signin';
+let waiting = null; // { id, pw } between the password and the authenticator code at sign-in
 let sel = null; // selected employee id
 let upd = { shift: '' };
 let groupBy = 'emp';
@@ -133,6 +134,7 @@ let month = ''; // month shown in Records, e.g. '2026-08'
 let editing = null; // id of the hour entry being corrected
 let updEditing = null; // id of the site report being corrected
 let opened = null; // id of the entry shown in full
+let au = null; // authenticator screen: { step, pw, keys, next }
 let day = null; // day shown on the first screen, e.g. '2026-08-03'; null means today
 
 // seed sample entries on first run so lists aren't empty
@@ -153,12 +155,13 @@ const SK_MS = 300;
 const skRow = () => '<div class="entry" aria-hidden="true" style="padding:12px 0"><span class="sk" style="width:55%;height:18px"></span><span class="sk" style="width:75%"></span><span class="sk"></span></div>';
 const skRows = (n) => Array.from({ length: n }, skRow).join('');
 const SKELETONS = { home: { crew: () => skRows(3) }, update: { recentUpd: () => skRows(2) }, records: { recList: () => skRows(4) } };
-const RENDER = { home: () => renderHome(), log: () => renderLog(), bulk: () => renderBulk(), update: () => renderUpd(), records: () => renderRecords(), setup: () => renderSetup() };
+const RENDER = { home: () => renderHome(), log: () => renderLog(), bulk: () => renderBulk(), update: () => renderUpd(), records: () => renderRecords(), setup: () => renderSetup(), auth: () => startAuth() };
 const TABS = ['home', 'records', 'setup'], ORDER = ['login', 'home', 'records', 'setup'];
 let loadToken = 0, screen = '';
 function go(name) {
   if (editing && name !== 'log') { resetLog(); restoreDraft('log'); } // leaving a correction drops it
   if (updEditing && name !== 'update') { resetUpd(); restoreDraft('upd'); }
+  if (name !== 'auth') { au = null; $('authForm').innerHTML = ''; } // forget a half-finished authenticator setup, and the password typed for it
   $('toast').classList.add('hide');
   const token = ++loadToken, from = screen, sk = SKELETONS[name] || {}, scr = $('s-' + name);
   screen = name;
@@ -203,7 +206,8 @@ document.addEventListener('click', (e) => {
 
 // ---------- login ----------
 function setMode(m) {
-  mode = m;
+  mode = m; waiting = null; $('loginCode').value = '';
+  $('codeStep').classList.add('hide'); $('pwStep').classList.remove('hide');
   const c = m === 'create';
   $('loginTitle').textContent = c ? 'Create your password' : 'Sign in';
   $('loginIntro').textContent = c ? 'First time on this phone? Enter your supervisor ID and choose a password.' : 'Use your supervisor ID and the password you created.';
@@ -253,6 +257,7 @@ function clearFails(id) { const t = load(THROTTLE_KEY, {}); delete t[id]; save(T
 const normId = (v) => v.trim().toUpperCase().replace(/^SUP(\d)/, 'SUP-$1');
 $('loginForm').onsubmit = async (e) => {
   e.preventDefault();
+  if (waiting) { codeLogin(); return; }
   const id = normId($('supId').value);
   const pw = $('pw').value;
   try {
@@ -274,6 +279,30 @@ $('loginForm').onsubmit = async (e) => {
     }
   } catch (err) { msg(err.message || 'Sign-in failed.'); return; }
   clearFails(id); clearInterval(lockT); $('loginBtn').disabled = false; msg('');
+  if (authOn(id)) {
+    waiting = { id, pw }; $('pw').value = '';
+    $('loginTitle').textContent = 'Type the 6 numbers'; $('loginIntro').textContent = 'Open your authenticator app and find AnchorLog. The numbers change every 30 seconds.';
+    $('pwStep').classList.add('hide'); $('codeStep').classList.remove('hide'); $('loginCode').focus();
+    return;
+  }
+  signedIn(id);
+};
+// Second step of signing in, only when the authenticator is on.
+async function codeLogin() {
+  const mine = waiting;
+  if ($('codeBtn').disabled) return;
+  $('codeBtn').disabled = true;
+  try {
+    const { backup } = await confirmCode(mine.id, mine.pw, $('loginCode').value);
+    if (waiting !== mine) return; // went back meanwhile
+    if (backup && !saveAuth(mine.id, null)) return;
+    setMode('signin'); signedIn(mine.id);
+    if (backup) toast(BACKUP_USED);
+  } catch (err) { if (waiting === mine) msg(err.message || 'That did not work. Please try again.'); }
+  finally { $('codeBtn').disabled = false; }
+}
+$('codeBack').onclick = () => setMode('signin');
+function signedIn(id) {
   me = id; day = null;
   const keep = $('keep').checked;
   const sess = JSON.stringify({ id, exp: Date.now() + (keep ? 7 * 86400000 : 12 * 3600000) });
@@ -281,7 +310,7 @@ $('loginForm').onsubmit = async (e) => {
   $('pw').value = ''; $('pw2').value = '';
   startForms();
   go('home');
-};
+}
 $('signOut').onclick = () => { try { localStorage.removeItem(K.sess); sessionStorage.removeItem(K.sess); } catch (e) {} editing = null; updEditing = null; me = null; setMode('signin'); go('login'); };
 
 // ---------- first screen: one day of the crew ----------
@@ -1165,6 +1194,9 @@ function renderSetup() {
   if (me) { $('sWho').textContent = SUP[me].name; $('sSub').textContent = me + ' · ' + SUP[me].site; }
   $('listNow').textContent = (own ? 'Your lists, loaded ' + stamp(own.at) + ': ' : 'Sample lists: ') + plural(EMP.length, 'employee') + ', ' + plural(Object.keys(PRJ).length, 'project') + ', ' + plural(Object.keys(SUP).length, 'supervisor') + '.';
   $('dropLists').classList.toggle('hide', !own || !me);
+  $('pwCodeRow').classList.toggle('hide', !authOn());
+  $('authNow').textContent = authOn() ? 'On. You need 6 numbers from the app to sign in and to change your password.' : 'Off. Turn it on to also need 6 numbers from an app when you sign in or change your password.';
+  $('authOpen').textContent = authOn() ? 'Turn off' : 'Turn on';
   document.querySelectorAll('[data-signed]').forEach((el) => el.classList.toggle('hide', !me));
 }
 // Accepts the column names people commonly use, in any order.
@@ -1256,16 +1288,86 @@ async function confirmPw(pw) {
   if (!rec || !(await matches(me, pw, rec))) { recordFail(me); throw new Error('Your current password is wrong.'); }
   clearFails(me);
 }
+// code is what confirmCode returned, or null when the authenticator is off. The key is locked with the password,
+// so it is locked again with the new one. The backup number works once: using it turns the authenticator off.
+async function changePassword(pw, code) {
+  const old = load(K.auth, {})[me], next = code && !code.backup ? { ...(await Authenticator.seal(code.keys, pw)), last: old.last } : null, rec = await newRecord(pw);
+  if (code && !saveAuth(me, next)) return false;
+  if (save(K.pw, { ...load(K.pw, {}), [me]: rec })) return true;
+  if (code) saveAuth(me, old);
+  return false;
+}
 $('pwForm').onsubmit = async (e) => {
   e.preventDefault();
   try {
     if ($('newPw').value.length < 10) throw new Error('The new password must be at least 10 characters.');
     if ($('newPw').value !== $('newPw2').value) throw new Error('The two new passwords do not match.');
     await confirmPw($('oldPw').value);
-    if (!save(K.pw, { ...load(K.pw, {}), [me]: await newRecord($('newPw').value) })) return;
-    ['oldPw', 'newPw', 'newPw2'].forEach((k) => { $(k).value = ''; });
-    setupMsg('Password changed.', true);
+    const code = authOn() ? await confirmCode(me, $('oldPw').value, $('pwCode').value) : null;
+    if (!await changePassword($('newPw').value, code)) return;
+    ['oldPw', 'newPw', 'newPw2', 'pwCode'].forEach((k) => { $(k).value = ''; });
+    renderSetup();
+    setupMsg('Password changed.' + (code && code.backup ? ' ' + BACKUP_USED : ''), true);
   } catch (err) { setupMsg(err.message); }
+};
+// ---------- authenticator app ----------
+// Asked for at every sign-in and password change. Johann chose the supervisor's own phone for the authenticator app,
+// so whoever holds that phone unlocked may be able to read the code too, unless the app has its own lock.
+// This is a check made by this phone. Someone who can edit the browser's storage can still get round it;
+// only the office server can close that gap.
+const authOn = (id = me) => !!load(K.auth, {})[id];
+function saveAuth(id, rec) { const all = load(K.auth, {}); if (rec) all[id] = rec; else delete all[id]; return save(K.auth, all); }
+const BACKUP_USED = 'Your backup number is used up and the authenticator is off. Turn it on again in Settings.';
+// Checks the 6 numbers, or the 10-digit backup number. pw must already be confirmed, because it unlocks the key.
+// Wrong codes are counted apart from wrong passwords, so typing the right password does not reset them.
+async function confirmCode(id, pw, typed) {
+  const code = typed.replace(/\D/g, ''), who = id + ' code', st = throttleOf(who), rec = load(K.auth, {})[id];
+  if (st.until > Date.now()) throw new Error(lockText(st.until - Date.now()));
+  if (code.length !== Authenticator.DIGITS && code.length !== Authenticator.BACKUP_DIGITS) throw new Error('Type all 6 numbers from your authenticator app.');
+  const keys = await Authenticator.open(rec, pw), backup = code === keys.backup;
+  const step = backup ? 0 : await Authenticator.check(keys.secret, code, rec.last);
+  if (!backup && !step) { recordFail(who); throw new Error('Those numbers are wrong or too old. Type the ones showing now. If it keeps failing, check that your phone shows the right time.'); }
+  clearFails(who);
+  if (step) saveAuth(id, { ...rec, last: step });
+  return { keys, backup };
+}
+const AUTH_STEPS = {
+  password: { title: 'Type your password', html: () => '<div class="field"><label for="auPw">Your password</label><input type="password" id="auPw" autocomplete="current-password"></div>', button: 'Next' },
+  scan: { title: 'Add AnchorLog to your authenticator app', html: () => '<p>You need Google Authenticator or Microsoft Authenticator on this phone. Copy this key.</p><span class="digits key">' + au.keys.secret.replace(/(.{4})(?=.)/g, '$1 ') + '</span><button type="button" class="btn ghost" id="auCopy">Copy the key</button><p class="gap">Open the authenticator app, tap +, choose to type a key, and paste it. Name it AnchorLog.</p><p class="gap"><a class="link" href="' + esc(Authenticator.link(au.keys.secret, me)) + '">Or let this phone open the app</a></p><details><summary class="link">Use a different phone</summary><p>Scan this picture with the authenticator app on that phone.</p><div class="qr">' + Authenticator.qrSvg(Authenticator.link(au.keys.secret, me)) + '</div></details>', button: 'I added it' },
+  code: { title: 'Type the 6 numbers', html: () => '<p style="margin:0 0 14px">Your authenticator app shows 6 numbers for AnchorLog. They change every 30 seconds.</p><div class="field"><label for="auCode">6 numbers</label><input type="text" class="code" id="auCode" inputmode="numeric" autocomplete="off" maxlength="12"></div>' + (authOn() ? '<p class="hint">Authenticator app gone? Type the 10-digit backup number instead.</p>' : ''), button: 'Next' },
+  backup: { title: 'Write this number down', html: () => '<p>Write it on paper and keep it safe, not on this phone. It works once, if you lose the authenticator app. Without it you could be locked out.</p><div class="digits">' + au.keys.backup.replace(/^(.{5})/, '$1 ') + '</div>', button: 'I wrote it down' },
+  on: { title: 'The authenticator is on', html: () => '<p>You now need 6 numbers from the app to sign in and to change your password.</p>', button: 'Done' },
+  off: { title: 'The authenticator is off', html: () => '<p>You now need only your password.</p>', button: 'Done' }
+};
+function startAuth() { au = { flow: authOn() ? ['password', 'code', 'off'] : ['password', 'scan', 'code', 'backup', 'on'], at: 0 }; drawAuth(); }
+function drawAuth() {
+  const name = au.flow[au.at], s = AUTH_STEPS[name], last = au.at === au.flow.length - 1;
+  $('authForm').innerHTML = (last ? '' : '<p class="hint">Step ' + (au.at + 1) + ' of ' + (au.flow.length - 1) + '</p>') + '<h2 id="auTitle" tabindex="-1">' + s.title + '</h2><div id="auMsg"></div>' + s.html() + '<button class="btn gap" type="submit">' + s.button + '</button>';
+  window.scrollTo(0, 0); ($('auPw') || $('auCode') || $('auTitle')).focus();
+}
+$('authForm').onclick = async (e) => {
+  if (e.target.id !== 'auCopy') return;
+  try { await navigator.clipboard.writeText(au.keys.secret); toast('Key copied.'); } catch (err) { toast('Could not copy. Press and hold the key instead.'); }
+};
+$('authForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const mine = au, name = au.flow[au.at], btn = $('authForm').querySelector('[type=submit]');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    if (name === 'password') { const pw = $('auPw').value; await confirmPw(pw); mine.pw = pw; if (!authOn()) mine.keys = Authenticator.newKeys(); }
+    if (name === 'code' && authOn()) { await confirmCode(me, mine.pw, $('auCode').value); if (!saveAuth(me, null)) return; }
+    else if (name === 'code') {
+      mine.last = await Authenticator.check(mine.keys.secret, $('auCode').value.replace(/\D/g, ''));
+      if (!mine.last) throw new Error('Those numbers are wrong or too old. Type the ones showing now. If it keeps failing, check that your phone shows the right time.');
+    }
+    // Turned on only now, so nobody is left without the backup number.
+    if (name === 'backup' && !saveAuth(me, { ...(await Authenticator.seal(mine.keys, mine.pw)), last: mine.last })) return;
+    if (au !== mine) return; // left the screen meanwhile
+    if (mine.at === mine.flow.length - 1) { go('setup'); return; }
+    mine.at++; drawAuth();
+  } catch (err) { if (au === mine) { $('auMsg').innerHTML = '<div class="err shake" role="alert">' + esc(err.message || 'That did not work. Please try again.') + '</div>'; buzz(40); } }
+  finally { btn.disabled = false; }
 };
 $('clearAll').onclick = () => { $('clearConfirm').classList.remove('hide'); $('clearPw').focus(); };
 $('clearNo').onclick = () => $('clearConfirm').classList.add('hide');

@@ -1,6 +1,6 @@
 // End-to-end checks in Chromium at phone size (demo data only). Needs Playwright.
 // Run: node tests/test-browser.js <repoDir> [screenshotDir] [group,group]
-const http = require('http'), fs = require('fs'), path = require('path');
+const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { chromium, devices } = require('playwright');
 const dir = path.resolve(process.argv[2]), shots = process.argv[3];
 let pass = 0, fail = 0;
@@ -83,7 +83,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await p.click('#byDay'); ok('records group by day', await p.locator('#recList h3').count() === (at(-1, 7).getMonth() === at(0, 7).getMonth() ? 2 : 1));
     await p.fill('#recSearch', 'okafor'); ok('search narrows records', !/Ahmed/.test(await p.textContent('#recList')) && /John Okafor/.test(await p.textContent('#recList')));
     await p.fill('#recSearch', '');
-    for (const s of ['home', 'log', 'bulk', 'update', 'records', 'setup']) { await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(500); ok('no sideways scroll on ' + s, await noOverflow(p)); await shot(p, 'light-' + s); }
+    for (const s of ['home', 'log', 'bulk', 'update', 'records', 'setup', 'auth']) { await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(500); ok('no sideways scroll on ' + s, await noOverflow(p)); await shot(p, 'light-' + s); }
     await p.context().close();
   }
 
@@ -179,7 +179,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
 
   async function dark() {
     const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('b', 'EMP-1121', -1)] }, { colorScheme: 'dark' });
-    for (const s of ['home', 'log', 'bulk', 'update', 'records', 'setup']) { await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(500); await shot(p, 'dark-' + s); }
+    for (const s of ['home', 'log', 'bulk', 'update', 'records', 'setup', 'auth']) { await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(500); await shot(p, 'dark-' + s); }
     ok('dark theme applies', await p.evaluate(() => getComputedStyle(document.body).backgroundColor) === 'rgb(20, 21, 18)');
     await p.context().close();
   }
@@ -243,7 +243,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   async function sizes() {
     for (const [w, h] of [[320, 568], [360, 740], [430, 932]]) {
       const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('b', 'EMP-1121', 0, { offRope: 7, onRope: 1, onOther: 0, offOther: 1, training: 1 })] }, { viewport: { width: w, height: h } }); let wide = [], small = [];
-      for (const s of ['home', 'log', 'bulk', 'update', 'records', 'setup']) {
+      for (const s of ['home', 'log', 'bulk', 'update', 'records', 'setup', 'auth']) {
         await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(350);
         if (s === 'log') await p.evaluate(() => pickEmp('EMP-1230')); if (s === 'bulk') { await p.click('[data-opt=bProject][data-v="P-24031"]'); await p.click('#bAll'); await p.click('[data-pick="EMP-1215"]').catch(() => {}); }
         if (!await noOverflow(p)) wide.push(s);
@@ -253,6 +253,75 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
       ok('fits a ' + w + ' px wide phone', !wide.length, wide.join()); ok('nothing is too small to tap at ' + w + ' px', !small.length, small.join());
       await p.context().close();
     }
+  }
+
+  async function authenticator() {
+    // Stands in for the office phone: works out the code from the key, separately from the app's own code.
+    const codeFor = (key, steps = 0) => {
+      const bits = [...key].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join(''), msg = Buffer.alloc(8);
+      msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + steps));
+      const mac = crypto.createHmac('sha1', Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))).update(msg).digest(), o = mac[19] & 15;
+      return String((mac.readUInt32BE(o) & 0x7fffffff) % 1e6).padStart(6, '0');
+    };
+    const wrong = (key) => { const good = [-2, -1, 0, 1, 2].map((s) => codeFor(key, s)); return ['000000', '111111', '222222', '333333', '444444', '555555'].find((c) => !good.includes(c)); };
+    const p = await phone({}), old = 'LongEnough1!', pw2 = 'Different22!', pw3 = 'ThirdPass33!';
+    await p.evaluate(async (pw) => localStorage.setItem('al.passwords', JSON.stringify({ 'SUP-07': await newRecord(pw) })), old);
+    const next = async (sel) => { await p.click('#authForm [type=submit]'); await p.waitForSelector(sel); };
+    const failed = async () => { await p.click('#authForm [type=submit]'); await p.waitForSelector('#auMsg .err'); return p.textContent('#auMsg'); };
+    const stored = () => p.evaluate(() => localStorage.getItem('al.authenticator') || '');
+    const turnOn = async (pw) => {
+      await tab(p, 'setup'); await p.click('#authOpen'); await p.fill('#auPw', pw); await next('#auCopy');
+      const key = (await p.textContent('.digits.key')).replace(/ /g, '');
+      return key;
+    };
+    await tab(p, 'setup'); ok('authenticator starts off, and no code is asked', /^Off/.test(await p.textContent('#authNow')) && !(await p.isVisible('#pwCode')));
+    await p.click('#authOpen'); await p.waitForTimeout(350); await shot(p, 'auth-1-password');
+    await p.fill('#auPw', 'nope nope nope'); ok('turning it on needs the right password', /password is wrong/.test(await failed()));
+    await p.click('#s-auth .back'); await p.waitForTimeout(350);
+    let key = await turnOn(old); await shot(p, 'auth-2-scan');
+    await p.click('#authForm summary'); if (shots) await p.locator('.qr').screenshot({ path: path.join(shots, 'auth-qr.png') });
+    await next('#auCode'); await p.fill('#auCode', wrong(key)); ok('a wrong first code is refused', /wrong or too old/.test(await failed())); await shot(p, 'auth-3-code');
+    await p.fill('#auCode', codeFor(key, -1)); await next('.digits');
+    const backup = (await p.textContent('.digits')).replace(/ /g, ''); await shot(p, 'auth-4-backup');
+    ok('it is not on until the backup number was shown', /^\d{10}$/.test(backup) && !(await stored()).includes('SUP-07'));
+    await p.click('#authForm [type=submit]'); await p.waitForFunction(() => /is on/.test(document.getElementById('auTitle').textContent));
+    ok('key and backup number are not readable in storage', (await stored()).includes('SUP-07') && !(await stored()).includes(key) && !(await stored()).includes(backup));
+    await p.click('#authForm [type=submit]'); await p.waitForTimeout(350);
+    ok('Settings says it is on, and leaving wipes the steps', /^On/.test(await p.textContent('#authNow')) && await p.evaluate(() => !document.getElementById('authForm').innerHTML)); await shot(p, 'auth-5-settings');
+
+    const change = async (from, to, code) => { await p.evaluate(() => { document.getElementById('setupMsg').innerHTML = ''; }); await p.fill('#oldPw', from); await p.fill('#newPw', to); await p.fill('#newPw2', to); if (code !== undefined) await p.fill('#pwCode', code); await p.click('#pwForm [type=submit]'); await p.waitForSelector('#setupMsg div'); return p.textContent('#setupMsg'); };
+    const hash = () => p.evaluate(() => JSON.parse(localStorage.getItem('al.passwords'))['SUP-07'].hash), h0 = await hash();
+    ok('password change without a code is refused', /Type all 6 numbers/.test(await change(old, pw2, '')) && await hash() === h0);
+    ok('password change with a wrong code is refused', /wrong or too old/.test(await change(old, pw2, wrong(key))) && await hash() === h0);
+    ok('password change with the right code works', /Password changed/.test(await change(old, pw2, codeFor(key))) && await hash() !== h0);
+    const h1 = await hash();
+    ok('the same code does not work twice', /wrong or too old/.test(await change(pw2, pw3, codeFor(key))) && await hash() === h1);
+    for (let i = 0; i < 4; i++) await change(pw2, pw3, wrong(key));
+    ok('five wrong codes start a wait, even with the right password', /Too many wrong attempts/.test(await change(pw2, pw3, codeFor(key, 1))) && await hash() === h1);
+    await p.evaluate(() => localStorage.removeItem('al.throttle'));
+    ok('the backup number works and turns the authenticator off', /used up/.test(await change(pw2, pw3, backup)) && await hash() !== h1 && !(await stored()).includes('SUP-07'));
+
+    key = await turnOn(pw3); await next('#auCode'); await p.fill('#auCode', codeFor(key, -1)); await next('.digits'); await next('#auTitle:has-text("is on")'); await p.click('#authForm [type=submit]'); await p.waitForTimeout(350);
+    await p.click('#authOpen'); await p.fill('#auPw', pw3); await next('#auCode'); await p.fill('#auCode', wrong(key));
+    ok('turning it off needs a code too', /wrong or too old/.test(await failed()) && (await stored()).includes('SUP-07'));
+    await p.fill('#auCode', codeFor(key)); await next('#auTitle:has-text("is off")'); ok('turning it off works with the code', !(await stored()).includes('SUP-07'));
+    await p.click('#authForm [type=submit]'); await p.waitForTimeout(350);
+    ok('password change asks for no code again', !(await p.isVisible('#pwCode')) && /Password changed/.test(await change(pw3, old)));
+    key = await turnOn(old); await next('#auCode'); await p.fill('#auCode', codeFor(key, -1)); await next('.digits');
+    const spare = (await p.textContent('.digits')).replace(/ /g, ''); await next('#auTitle:has-text("is on")'); await p.click('#authForm [type=submit]'); await p.waitForTimeout(350);
+    const signIn = async () => { await p.fill('#supId', 'SUP-07'); await p.fill('#pw', old); await p.click('#loginBtn'); await p.waitForSelector('#loginCode', { state: 'visible' }); };
+    const out = () => p.evaluate(() => document.getElementById('signOut').click());
+    await out(); await signIn(); await shot(p, 'auth-6-signin');
+    ok('the password alone does not sign in', !(await p.evaluate(() => localStorage.getItem('al.session') || sessionStorage.getItem('al.session'))) && !(await p.isVisible('#s-home')));
+    await p.reload(); await p.waitForTimeout(550); ok('reloading does not skip the code', await p.isVisible('#pw') && !(await p.isVisible('#s-home')));
+    await signIn(); await p.fill('#loginCode', wrong(key)); await p.click('#codeBtn'); await p.waitForSelector('#loginMsg .err');
+    ok('a wrong code does not sign in', /wrong or too old/.test(await p.textContent('#loginMsg')) && !(await p.isVisible('#s-home')));
+    await p.click('#codeBack'); ok('go back returns to the password', await p.isVisible('#pw') && !(await p.isVisible('#loginCode')));
+    await signIn(); await p.fill('#loginCode', codeFor(key)); await p.click('#codeBtn'); await p.waitForSelector('#s-home.on'); ok('password and code sign in', true);
+    await out(); await signIn(); await p.fill('#loginCode', spare); await p.click('#codeBtn'); await p.waitForSelector('#s-home.on');
+    ok('the backup number signs in once and turns the authenticator off', /used up/.test(await p.textContent('#toast')) && !(await stored()).includes('SUP-07'));
+    await p.setViewportSize({ width: 320, height: 568 }); await turnOn(old); ok('setup fits a 320 px wide phone', await noOverflow(p)); await shot(p, 'auth-320');
+    await p.context().close();
   }
 
   async function updates() {
@@ -279,7 +348,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
 
   const run = async (fn) => { try { await fn(); } catch (e) { ok(fn.name + ' finished', false, e.message.split('\n').slice(0, 3).join(' ')); } };
   const only = (process.argv[4] || '').split(',').filter(Boolean), pick = (fn) => !only.length || only.includes(fn.name); // optional: names of the groups to run
-  await Promise.all([correcting, reports, lists, sending, account, dark, controls, failures, sizes].filter(pick).map(run));
+  await Promise.all([correcting, reports, lists, sending, account, dark, controls, failures, sizes, authenticator].filter(pick).map(run));
   if (pick(updates)) await run(updates); // on its own: it changes what the server sends
   ok('no page errors', !errors.length, errors.join(' | '));
   console.log(`\n${pass} passed, ${fail} failed`);

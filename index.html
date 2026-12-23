@@ -33,6 +33,13 @@
       <h2 id="loginTitle">Sign in</h2>
       <p class="hint" id="loginIntro">Use your supervisor ID and the password you created.</p>
       <div id="loginMsg"></div>
+      <div id="codeStep" class="hide">
+        <div class="field"><label for="loginCode">6 numbers</label><input type="text" class="code" id="loginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="12"></div>
+        <button class="btn" type="submit" id="codeBtn">Sign in</button>
+        <p class="hint gap">Authenticator app gone? Type your 10-digit backup number instead.</p>
+        <button type="button" class="link" id="codeBack">Go back</button>
+      </div>
+      <div id="pwStep">
       <div class="field">
         <label for="supId">Supervisor ID</label>
         <input type="text" id="supId" autocomplete="username" autocapitalize="characters" placeholder="SUP-07" required>
@@ -53,6 +60,7 @@
       <button class="btn" type="submit" id="loginBtn">Sign in</button>
       <p class="gap"><span id="switchPrompt">First time here?</span> <button type="button" class="link" id="switchMode">Create your password</button></p>
       <button type="button" class="btn ghost gap hide" id="firstLists" data-go="setup">Load our company lists first</button>
+      </div>
     </form>
     <p class="foot"><span id="demoHelp">Demo IDs are SUP-07, SUP-12 and SUP-15. The first time, tap Create your password.<br></span>Everything is saved only on this phone. <span class="ver">Version 0.9 (demo)</span></p>
   </main>
@@ -311,8 +319,14 @@
       <div class="field"><label for="oldPw">Current password</label><input type="password" id="oldPw" autocomplete="current-password"></div>
       <div class="field"><label for="newPw">New password <span class="hint" id="newPwHint">At least 10 characters</span></label><input type="password" id="newPw" autocomplete="new-password" aria-describedby="newPwHint"></div>
       <div class="field"><label for="newPw2">New password again</label><input type="password" id="newPw2" autocomplete="new-password"></div>
+      <div class="field hide" id="pwCodeRow"><label for="pwCode">6 numbers from your authenticator app</label><input type="text" class="code" id="pwCode" inputmode="numeric" autocomplete="off" maxlength="12"></div>
       <button class="btn ghost" type="submit">Change password</button>
     </form>
+    <section class="sec" data-signed>
+      <h2>Authenticator app</h2>
+      <p id="authNow" style="margin:0 0 14px"></p>
+      <button type="button" class="btn ghost" id="authOpen" data-go="auth"></button>
+    </section>
     <section class="sec">
       <h2>App version</h2>
       <p style="margin:0 0 14px"><span class="ver">Version 0.9 (demo)</span></p>
@@ -330,6 +344,14 @@
   </main>
 </section>
 
+<!-- AUTHENTICATOR: one step at a time, drawn by app.js -->
+<section class="screen" id="s-auth" aria-labelledby="t-auth">
+  <header class="slab formhead">
+    <div class="bar"><button class="back" data-go="setup" aria-label="Back to Settings"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="t-auth">Authenticator app</h1></div>
+  </header>
+  <main><form class="sec" id="authForm" novalidate></form></main>
+</section>
+
 <nav class="tabbar hide" id="tabbar" aria-label="Main"><div>
   <button data-go="home"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 5v14M21 5v14"/><path d="M6 8h10M9 12h9M6 16h7" stroke-width="3"/></svg>Today</button>
   <button data-go="records"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 3h14v18H5zM9 3v18M12.5 8H16M12.5 12H16"/></svg>Records</button>
@@ -345,6 +367,8 @@
 <div class="toast hide" id="toast" role="status"></div>
 
 <script src="shared.js?v=0.9" defer></script>
+<script src="vendor/qrcode.js?v=0.9" defer></script>
+<script src="authenticator.js?v=0.9" defer></script>
 <script src="app.js?v=0.9" defer></script>
 </body>
 </html>

@@ -308,3 +308,8 @@ body[data-screen$=ok]{background:var(--slab)}
 .shake{animation:shake .32s}@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
 }
 #repeat{border-bottom:0;padding-top:20px}#repeat .goto:last-child{border-bottom:1px solid var(--line)}
+/* authenticator setup */
+.qr{display:block;width:min(100%,280px);margin:16px auto}.qr svg{display:block;width:100%}
+.digits{font:600 38px/1.1 "Barlow Condensed",sans-serif;letter-spacing:.06em;font-variant-numeric:tabular-nums;text-align:center;overflow-wrap:anywhere;margin:18px 0;user-select:all}
+.digits.key{display:block;font-size:24px}
+input.code{font:600 32px/1 "Barlow Condensed",sans-serif;letter-spacing:.2em;text-align:center;min-height:64px}

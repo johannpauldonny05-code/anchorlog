@@ -3,7 +3,7 @@
 const VERSION = '0.9';
 const CACHE = 'anchorlog-app-' + VERSION;
 const V = '?v=' + VERSION;
-const FILES = ['./', 'app.css' + V, 'shared.js' + V, 'app.js' + V, 'office.html', 'office.js' + V, 'manifest.webmanifest', 'fonts/barlow-400.woff2', 'fonts/barlow-500.woff2', 'fonts/barlow-600.woff2', 'fonts/barlow-condensed-600.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
+const FILES = ['./', 'app.css' + V, 'shared.js' + V, 'vendor/qrcode.js' + V, 'authenticator.js' + V, 'app.js' + V, 'office.html', 'office.js' + V, 'manifest.webmanifest', 'fonts/barlow-400.woff2', 'fonts/barlow-500.woff2', 'fonts/barlow-600.woff2', 'fonts/barlow-condensed-600.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
     // 'reload' skips the browser's own cache, which GitHub Pages lets hold a file for 10 minutes.
