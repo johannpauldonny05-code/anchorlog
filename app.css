@@ -377,3 +377,20 @@ input.code{font:600 32px/1 "Barlow Condensed",sans-serif;letter-spacing:.2em;tex
 .steps .here i{height:12px;border-radius:6px}
 .steps button:disabled{cursor:default}
 .wiz .steps:has(button){margin-top:-8px}.wiz .steps:has(button)+h1{margin-top:2px}
+
+/* loading screen after an update: the anchor comes down and the rope fills, then it fades into the app */
+.loading-new{display:none;position:fixed;inset:0;z-index:35;background:var(--slab);color:var(--on-slab)}
+.updating .loading-new{display:block}.updating,.updating body{overflow:hidden}.updating:not(.updated),.updating:not(.updated) body{background:var(--slab)}
+.loading-new>div{height:100%;max-width:560px;margin:0 auto;padding:0 28px calc(64px + var(--safe));display:flex;flex-direction:column}
+.loading-new svg{height:46vh;align-self:center}
+.loading-new h1{font:600 46px/1 "Barlow Condensed",sans-serif;margin-top:auto}
+.loading-new p{font-size:18px;margin:10px 0 24px}
+.pay{height:22px;border-radius:5px;overflow:hidden;box-shadow:inset 0 0 0 1.5px var(--on-slab)}
+.pay i{display:block;height:100%;background:repeating-linear-gradient(118deg,transparent 0 7px,var(--slab) 7px 9px),var(--on-slab)}
+.updated .loading-new{opacity:0;transition:opacity .7s ease-out;pointer-events:none}
+@media (prefers-reduced-motion:no-preference){
+.updating .pay i{animation:fill 4.8s var(--past,0ms) cubic-bezier(.45,.1,.4,1) both}@keyframes fill{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+.updating .loading-new svg{transform-origin:50% 0;animation:lower 2.4s var(--past,0ms) cubic-bezier(.2,.8,.2,1) both,sway 2.4s var(--past,0ms) ease-in-out infinite alternate}@keyframes lower{from{translate:0 -46vh}to{translate:0 0}}
+}
+#bClash .btn{margin-top:10px;color:inherit;box-shadow:inset 0 0 0 1.5px currentColor}
+#bClash,#clash{margin-top:0}
