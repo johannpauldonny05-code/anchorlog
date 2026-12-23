@@ -4,6 +4,8 @@ const http = require('http'), fs = require('fs'), path = require('path'), crypto
 const { chromium, devices } = require('playwright');
 const dir = path.resolve(process.argv[2]), shots = process.argv[3];
 const VERSION = /VERSION = '([\d.]+)'/.exec(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8'))[1];
+// The short lists from the template (7 people, 5 projects), for checks that count people.
+const SMALL = { at: new Date().toISOString(), ...new Function(fs.readFileSync(path.join(dir, 'sample.js'), 'utf8') + '; return DEMO_FEW;')() };
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (!cond && extra !== '' ? '  [' + extra + ']' : '')); };
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
@@ -48,7 +50,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
 
   // The way a person goes through it: one question at a time, only tapping.
   async function journeys() {
-    const p = await phone({ 'al.logs': [entry('z', 'EMP-1230', -2)] });
+    const p = await phone({ 'al.lists': SMALL, 'al.logs': [entry('z', 'EMP-1230', -2)] });
     const seen = () => p.evaluate(() => [...document.querySelectorAll('#s-home main button')].filter((b) => b.getBoundingClientRect().height).map((b) => b.textContent.trim()));
     ok('the first screen starts with three big buttons', /^Log hours.*,Bulk log.*,Site update/.test((await seen()).join()), (await seen()).join());
     await go(p, 'log'); ok('Log hours opens on one question', await p.textContent('#lQ') === 'Who worked?' && await p.locator('#logForm > section:visible').count() === 1 && !(await p.isVisible('#logForm .action')));
@@ -121,7 +123,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   }
 
   async function correcting() {
-    const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', -1), entry('b', 'EMP-1121', -1), entry('c', 'EMP-1215', -1, { onRope: 5, onOther: 0, ot: 0, end: at(-1, 12).toISOString() })] });
+    const p = await phone({ 'al.lists': SMALL, 'al.logs': [entry('a', 'EMP-1103', -1), entry('b', 'EMP-1121', -1), entry('c', 'EMP-1215', -1, { onRope: 5, onOther: 0, ot: 0, end: at(-1, 12).toISOString() })] });
     ok('home offers yesterday\'s crew', /Same crew as.*3 people/.test(await p.textContent('#repeat')));
     ok('home counts records not sent', /Send 3 records/.test(await p.textContent('#hSend')));
     await shot(p, '1-home');
@@ -203,6 +205,33 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await p.evaluate("go('bulk')"); await p.waitForTimeout(550); await p.click('[data-opt=bProject][data-v="P-24022"]'); await p.waitForTimeout(400);
     ok('someone with no projects can go on any project, names shown as text', await p.locator('#bList [data-row]').count() === 2 && await p.locator('#bList img').count() === 0);
     await p.context().close();
+  }
+
+  // The made-up company: big enough to look real, consistent, and never in the way of a phone's own entries.
+  async function samples() {
+    const p = await phone({ 'al.logs': null }), all = await logs(p), ups = await p.evaluate(() => JSON.parse(localStorage.getItem('al.updates')));
+    const seen = await p.evaluate(() => ({ emp: DEMO.emp, prj: DEMO.prj, sup: DEMO.sup, cli: DEMO.cli }));
+    ok('the sample company has 60 people, 15 projects and 10 supervisors', seen.emp.length === 60 && Object.keys(seen.prj).length === 15 && Object.keys(seen.sup).length === 10);
+    ok('sample numbers are used once and point to something', new Set(seen.emp.map((e) => e.id)).size === 60 && seen.emp.every((e) => e.projects.length && e.projects.every((x) => seen.prj[x])) && Object.keys(seen.prj).every((x) => seen.prj[x].clients.every((c) => seen.cli[c]) && seen.emp.some((e) => e.projects.includes(x))));
+    ok('every supervisor has records and site reports', all.length > 1000 && Object.keys(seen.sup).every((s) => all.some((l) => l.by === s) && ups.some((u) => u.by === s)), String(all.length));
+    const hours = (l) => l.onRope + l.onOther + l.offRope + l.offOther + l.training, ends = {};
+    ok('sample hours add up and are never in the future', all.every((l) => l.sample && Math.abs(hours(l) - (new Date(l.end) - new Date(l.start)) / 3600000) < 0.001 && l.ot <= hours(l) && new Date(l.at) <= new Date() && seen.prj[l.project].clients.includes(l.client)));
+    ok('nobody is in two places at once', all.slice().sort((a, b) => a.start.localeCompare(b.start)).every((l) => { const free = !(ends[l.empId] > l.start); ends[l.empId] = l.end; return free; }));
+    ok('the last crew is offered on the first screen', await p.locator('#repeat [data-repeat]').count() > 0); await shot(p, 'sample-home');
+    await go(p, 'bulk'); ok('all projects can be tapped, the last used first', await p.locator('[data-opt=bProject]').count() === 15 && /P-240(31|22)/.test(await p.locator('[data-opt=bProject]').first().textContent())); await shot(p, 'sample-projects');
+    await p.click('[data-opt=bProject][data-v="P-24031"]'); await p.waitForTimeout(700); ok('a big crew gets the search box', await p.isVisible('#bFilter')); await shot(p, 'sample-crew');
+    await home(p); await go(p, 'log'); await shot(p, 'sample-people'); await home(p); await tab(p, 'records'); ok('Records is full, and samples are never sent', await p.locator('#recList details').count() > 50 && await p.isDisabled('#sendOffice')); await shot(p, 'sample-records');
+    await p.context().close();
+
+    // A phone from an earlier version: its own entries stay, and win over a sample for the same person and time.
+    const own = [entry('mine', 'EMP-1103', -1), entry('mine2', 'EMP-1215', -2, { at: at(-2, 18).toISOString() })], gone = entry('s2', 'EMP-1103', -40, { sample: true, void: { at: at(-39, 9).toISOString(), why: 'x' }, changed: at(-39, 9).toISOString() });
+    const q = await phone({ 'al.logs': [entry('s1', 'EMP-1057', -30, { sample: true }), gone, ...own], 'al.updates': [{ v: 2, id: 'u1', by: 'SUP-12', sample: true }, { v: 2, id: 'keep', by: 'SUP-12' }] }), after = await logs(q);
+    ok('an older phone gets the bigger samples and keeps its own entries', after.length > 1000 && !after.some((l) => l.id === 's1') && [gone, ...own].every((x) => JSON.stringify(after.find((l) => l.id === x.id)) === JSON.stringify(x)));
+    ok('samples never overlap its own entries', !after.some((l) => l.sample && !l.void && own.some((o) => o.empId === l.empId && o.start < l.end && o.end > l.start)));
+    const kept = await q.evaluate(() => JSON.parse(localStorage.getItem('al.updates')).filter((u) => !u.id.startsWith('sample-')).map((u) => u.id).join()); ok('the same for site reports', kept === 'keep', kept);
+    await q.reload(); await q.waitForTimeout(550); ok('and it happens only once', (await logs(q)).length === after.length); await q.context().close();
+    const c = await phone({ 'al.lists': SMALL, 'al.logs': [entry('s1', 'EMP-1057', -3, { sample: true })] }); ok('a phone with company lists gets no samples', (await logs(c)).length === 1); await c.context().close();
+    const e = await phone({ 'al.logs': [entry('a', 'EMP-1103', -3)] }); ok('a phone without old samples is left alone', (await logs(e)).length === 1); await e.context().close();
   }
 
   let office = null;
@@ -458,7 +487,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
 
   const run = async (fn) => { try { await fn(); } catch (e) { ok(fn.name + ' finished', false, e.message.split('\n').slice(0, 3).join(' ')); } };
   const only = (process.argv[4] || '').split(',').filter(Boolean), pick = (fn) => !only.length || only.includes(fn.name); // optional: names of the groups to run
-  await Promise.all([journeys, stages, look, correcting, reports, lists, sending, account, dark, controls, failures, sizes, authenticator].filter(pick).map(run));
+  await Promise.all([samples, journeys, stages, look, correcting, reports, lists, sending, account, dark, controls, failures, sizes, authenticator].filter(pick).map(run));
   if (pick(updates)) await run(updates); // on its own: it changes what the server sends
   ok('no page errors', !errors.length, errors.join(' | '));
   console.log(`\n${pass} passed, ${fail} failed`);

@@ -8,7 +8,7 @@ const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((co
 
 async function boot(storage = {}) {
   let html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
-  const js = ['theme.js', 'shared.js', 'vendor/qrcode.js', 'authenticator.js', 'app.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+  const js = ['theme.js', 'shared.js', 'sample.js', 'vendor/qrcode.js', 'authenticator.js', 'app.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
   html = html.replace(/<script src=.*<\/script>|<link rel="stylesheet".*>/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://johannpauldonny05-code.github.io/anchorlog/', pretendToBeVisual: true });
   const w = dom.window;
@@ -196,7 +196,8 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
   {
     const day = (h) => { const d = new Date(); d.setHours(h, 0, 0, 0); return d.toISOString(); };
     const prior = { id: 'p', empId: 'EMP-1215', project: 'P-24052', client: 'C-3260', by: 'SUP-07', start: day(6), end: day(14), rope: 8, nonrope: 0, ot: 0, remarks: '', at: day(14) };
-    const w3 = await boot({ 'al.logs': [prior], 'al.session': JSON.stringify({ id: 'SUP-07', exp: Date.now() + 3600000 }) });
+    const small = new Function(fs.readFileSync(path.join(dir, 'sample.js'), 'utf8') + '; return DEMO_FEW;')(); // the short lists: 3 people on this project
+    const w3 = await boot({ 'al.lists': { at: new Date().toISOString(), ...small }, 'al.logs': [prior], 'al.session': JSON.stringify({ id: 'SUP-07', exp: Date.now() + 3600000 }) });
     const saved = () => JSON.parse(w3.localStorage.getItem('al.logs'));
     const set = (el, v, type = 'input') => { el.value = v; el.dispatchEvent(new w3.Event(type, { bubbles: true })); };
     const submit = () => $(w3, 'bulkForm').dispatchEvent(new w3.Event('submit', { cancelable: true }));
