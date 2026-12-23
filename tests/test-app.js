@@ -8,7 +8,7 @@ const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((co
 
 async function boot(storage = {}) {
   let html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
-  const js = ['theme.js', 'shared.js', 'sample.js', 'vendor/qrcode.js', 'authenticator.js', 'app.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+  const js = ['theme.js', 'shared.js', 'sample.js', 'vendor/qrcode.js', 'authenticator.js', 'approvals.js', 'app.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
   html = html.replace(/<script src=.*<\/script>|<link rel="stylesheet".*>/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://johannpauldonny05-code.github.io/anchorlog/', pretendToBeVisual: true });
   const w = dom.window;

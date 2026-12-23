@@ -62,3 +62,11 @@ Server-side password hashing (Argon2id or PBKDF2) and lockout; MFA option; role-
 - **Same phone:** the authenticator app is meant to be on the supervisor's own phone, so whoever holds that phone unlocked may read the code too. Turning on the authenticator app's own fingerprint or face lock closes most of that gap.
 - **Lost authenticator and lost backup number:** nobody can recover the sign-in, the office included, until the server exists.
 - `vendor/qrcode.js` is qrcode-generator 2.0.4 by Kazuhiko Arase (MIT), unmodified. It draws the QR code on the phone, so the key is never sent anywhere.
+
+## Version 1.7: approvals and the admin account
+
+- **What it does:** a supervisor can no longer change, remove or put back saved hours directly. Each one is a request with a reason, and the entry changes only after an admin says yes. The entry keeps its old values, who approved it and why.
+- **Admins** are people in the supervisor list with Admin in the Role column. They can answer requests and cannot log hours.
+- **Test logins:** SUP-01 and ADMIN-01 have public passwords (`TEST_LOGINS` in sample.js). They work only with the made-up lists, and they and their entries are removed when company lists are loaded.
+- **What it cannot do yet:** requests and answers live in this browser's storage, so an admin must sign in on the same phone. Someone who can edit that storage, or who restores an edited backup file, can change hours without a yes. On a phone with company lists, the first person to use an admin ID there chooses its password. **Server**: keep the requests, check the admin role and apply the change on the server. In app.js only `sendRequest`, `cancelRequest`, `answerRequest` and the read mark in `renderAsks` write requests.
+- Correcting a site update does not need approval.

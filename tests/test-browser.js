@@ -46,6 +46,12 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   const to = async (page, kind, step) => { await page.evaluate(([k, s]) => { wizGo(k, s); }, [kind, step]); await page.waitForTimeout(320); };
   const at_ = (page) => page.locator('.screen.on form').getAttribute('data-now');
   const project = async (page) => { for (const box of ['#projectBox', '#clientBox']) if (await at_(page) === 'project') { await page.locator(box + ' [data-opt]').first().click(); await page.waitForTimeout(600); } };
+  // Someone else signs in on the same phone.
+  const as = async (page, id) => { await page.evaluate((x) => localStorage.setItem('al.session', JSON.stringify({ id: x, exp: Date.now() + 3600000 })), id); await page.reload(); await page.waitForTimeout(550); };
+  const asks = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('al.requests')) || []);
+  const send = async (page, why) => { await page.fill('#why', why); await page.click('#whySend'); await page.waitForSelector('#s-askok.on'); };
+  // The admin says yes to everything that waits, then the supervisor is back.
+  const approveAll = async (page, back = 'SUP-07') => { await as(page, await page.evaluate(() => localStorage.getItem('al.lists') ? 'ADMIN-05' : 'ADMIN-01')); while (await page.locator('#approveList [data-ask]').count()) { await page.locator('#approveList [data-ask]').first().click(); await page.click('#askYes'); await page.waitForSelector('#s-approve.on'); } await as(page, back); };
   const unfold = (page) => page.evaluate(() => { document.querySelectorAll('.screen.on details.note').forEach((d) => { d.open = true; }); });
 
   // The way a person goes through it: one question at a time, only tapping.
@@ -154,16 +160,16 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await home(p); await tab(p, 'records'); await open(p, 'a');
     await p.click('#recList [data-act=edit][data-id=a]'); await p.waitForTimeout(550);
     ok('correction opens with the saved values', await p.textContent('#t-log') === 'Change entry' && await at_(p) === 'check' && await p.inputValue('#onRope') === '8' && await p.inputValue('#project') === 'P-24031' && !(await p.isDisabled('#submitLog')), await p.textContent('#submitHint'));
-    await p.click('[data-jump=work]'); await p.waitForTimeout(350); await p.fill('#onRope', '7'); await p.fill('#onOther', '3'); await next(p); await p.click('#submitLog'); await p.waitForTimeout(550);
+    await p.click('[data-jump=work]'); await p.waitForTimeout(350); await p.fill('#onRope', '7'); await p.fill('#onOther', '3'); await next(p); await p.click('#submitLog'); await send(p, 'Wrong hours');
+    ok('a correction waits, and the entry stays as it was', (await logs(p)).find((l) => l.id === 'a').onRope === 8 && (await asks(p)).length === 1); await approveAll(p);
     let a = (await logs(p)).find((l) => l.id === 'a');
     ok('correction replaces the entry and keeps the old values', a.onRope === 7 && a.was.length === 1 && a.was[0].onRope === 8 && !!a.changed && (await logs(p)).length === 6);
     await home(p); await go(p, 'log');
     ok('a correction does not disturb the unfinished entry', await p.inputValue('#remarks') === 'other draft' && await p.textContent('#t-log') === 'Log hours');
     await home(p); await tab(p, 'records'); await open(p, 'b');
-    await p.click('#recList [data-act=remove][data-id=b]'); ok('removing asks in a panel first', await p.evaluate(() => document.getElementById('sheet').open)); await p.fill('#why', '<b>twice</b>'); await p.click('[data-act=void]');
+    await p.click('#recList [data-act=remove][data-id=b]'); ok('removing asks in a panel first', await p.evaluate(() => document.getElementById('sheet').open)); await send(p, '<b>twice</b>'); await approveAll(p); await tab(p, 'records');
     ok('removed entry leaves the list and is kept with its reason', await p.locator('#recList [data-id=b]').count() === 0 && (await logs(p)).find((l) => l.id === 'b').void.why === '<b>twice</b>' && await p.locator('#removedList b').count() === 0);
-    await p.click('#removedSum'); await open(p, 'b'); await p.click('[data-act=restore]');
-    await p.waitForTimeout(100);
+    await p.click('#removedSum'); await open(p, 'b'); await p.click('[data-act=restore]'); await send(p, 'It was right'); await approveAll(p); await tab(p, 'records');
     ok('removed entry can be put back', await p.locator('#recList [data-id=b]').count() > 0 && !(await logs(p)).find((l) => l.id === 'b').void);
     await unfold(p); await p.click('#byDay'); ok('records group by day', await p.locator('#recList h3').count() === (at(-1, 7).getMonth() === at(0, 7).getMonth() ? 2 : 1));
     await p.fill('#recSearch', 'okafor'); ok('search narrows records', !/Ahmed/.test(await p.textContent('#recList')) && /John Okafor/.test(await p.textContent('#recList')));
@@ -190,12 +196,70 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await p.context().close();
   }
 
+  // Both sides of a request, signed in with the two test logins as a person would.
+  async function approvals() {
+    const p = await phone({ 'al.session': null, 'al.logs': null }), test = async (id) => { await p.click('[data-test=' + id + ']'); await p.waitForTimeout(600); };
+    const out = async () => { await tab(p, 'setup'); await p.click('#signOut'); await p.waitForTimeout(200); }, find = async (id) => (await logs(p)).find((l) => l.id === id);
+    ok('the test logins are on the sign-in screen', /SUP-01 · password supervisor-demo/.test(await p.textContent('#testLogins')) && /ADMIN-01 · password approver-demo/.test(await p.textContent('#testLogins'))); await shot(p, 'ap-login');
+    await p.evaluate(() => { document.getElementById('loginTitle').textContent.startsWith('Create') && document.getElementById('switchMode').click(); }); await p.fill('#supId', 'admin-01'); await p.fill('#pw', 'approver-wrong'); await p.click('#loginBtn'); await p.waitForTimeout(200); ok('a wrong test password is refused', await p.isVisible('#s-login') && /wrong/.test(await p.textContent('#loginMsg')));
+    await p.fill('#pw', 'approver-demo'); await p.click('#loginBtn'); await p.waitForTimeout(400); ok('typing the admin login works too', await p.isVisible('#s-approve'));
+    ok('the admin starts on an empty list to check', await p.textContent('#t-approve') === 'Nothing to check' && await p.locator('#tabbar button:visible').count() === 3 && !(await p.isVisible('#tabbar [data-go=records]'))); await shot(p, 'ap-empty');
+    await p.evaluate("go('log')"); await p.waitForTimeout(100); ok('an admin cannot reach the logging screens', await p.isVisible('#s-approve') && !(await p.isVisible('#s-log')));
+    await p.click('#tabbar [data-go=setup]'); await p.waitForTimeout(300); ok('Settings says Admin and hides the backup', /ADMIN-01 · Admin/.test(await p.textContent('#sSub')) && !(await p.isVisible('#pickBackup')) && await p.locator('summary:has-text("Backup"):visible').count() === 0); await out();
+
+    await test('SUP-01'); ok('the test supervisor has records', await p.isVisible('#s-home') && await p.textContent('#hWho') === 'Test Supervisor' && !(await p.isVisible('#hAsk')));
+    await tab(p, 'records'); const ids = await p.locator('#recList details').evaluateAll((d) => d.slice(0, 3).map((x) => x.dataset.entry)), was = await find(ids[0]);
+    await open(p, ids[0]); await shot(p, 'ap-entry'); await p.click('#recList [data-act=edit][data-id="' + ids[0] + '"]'); await p.waitForTimeout(500);
+    ok('the button says it goes for approval', await p.textContent('#submitLog') === 'Send for approval'); await p.click('#submitLog'); ok('sending without a change is refused', /not changed anything/.test(await p.textContent('#logErr')) && !(await p.isVisible('#sheet')));
+    await p.click('[data-jump=ot]'); await p.waitForTimeout(350); await p.fill('#split [data-f=ot]', '3'); await next(p); await p.click('#submitLog');
+    ok('a reason is needed', await p.isVisible('#sheet') && await p.isDisabled('#whySend')); await p.fill('#why', '   '); ok('spaces are not a reason', await p.isDisabled('#whySend')); await p.click('[data-why="Wrong hours"]'); await shot(p, 'ap-why'); await p.click('#whySend'); await p.waitForSelector('#s-askok.on'); await shot(p, 'ap-sent');
+    ok('the supervisor is told it waits, and where the admin answers', /until an admin says yes/.test(await p.textContent('#s-askok')) && /same phone/.test(await p.textContent('#askOkHint')) && JSON.stringify(await find(ids[0])) === JSON.stringify(was));
+    await p.click('#s-askok [data-go=home]'); await p.waitForTimeout(500); ok('the first screen shows what waits', /1 request waiting/.test(await p.textContent('#hAsk')));
+    await tab(p, 'records'); await open(p, ids[0]); ok('a waiting entry cannot be changed again', /Waiting for approval/.test(await p.textContent('#recList [data-entry="' + ids[0] + '"]')) && await p.locator('#recList [data-act][data-id="' + ids[0] + '"]').count() === 0); await shot(p, 'ap-waiting');
+    for (const [i, why] of [[1, 'Logged twice'], [2, '<img src=x onerror=alert(1)>']]) { await tab(p, 'records'); await open(p, ids[i]); await p.click('#recList [data-act=remove][data-id="' + ids[i] + '"]'); await send(p, why); await home(p); }
+    ok('three requests wait and nothing is removed', (await asks(p)).length === 3 && !(await find(ids[1])).void); await tab(p, 'records'); await out();
+
+    await test('ADMIN-01'); ok('the admin sees all three, oldest first', await p.textContent('#t-approve') === '3 requests to check' && /Change · Test Supervisor/.test(await p.locator('#approveList [data-ask]').first().textContent()) && await p.locator('#approveList img').count() === 0); await shot(p, 'ap-list');
+    await p.locator('#approveList [data-ask]').first().click(); await p.waitForTimeout(350);
+    ok('one request shows old and new values and the reason', await p.textContent('#askQ') === 'Change this entry?' && await p.locator('#askBody .changes > div').count() === 1 && /Overtime.*3 h/.test(await p.textContent('#askBody .changes')) && /Wrong hours/.test(await p.textContent('#askBody q')) && await noOverflow(p)); await shot(p, 'ap-one');
+    await p.goBack(); await p.waitForTimeout(400); ok('the phone\'s back button returns to the list', await p.isVisible('#s-approve')); await p.locator('#approveList [data-ask]').first().click(); await p.click('#askYes'); await p.waitForTimeout(400);
+    const now = await find(ids[0]); ok('yes changes the entry, and notes who approved it', now.ot === 3 && now.by === 'SUP-01' && now.at === was.at && now.was[0].ot === was.ot && now.ok.by === 'ADMIN-01' && now.ok.why === 'Wrong hours' && await p.textContent('#t-approve') === '2 requests to check');
+    await p.locator('#approveList [data-ask]').first().click(); await p.click('#askYes'); await p.waitForTimeout(400); ok('yes to a removal removes it', (await find(ids[1])).void.why === 'Logged twice');
+    await p.locator('#approveList [data-ask]').first().click(); await p.click('#askNo'); ok('no needs a reason too', await p.isDisabled('#whySend')); await shot(p, 'ap-no'); await p.click('[data-why="Hours are right"]'); await p.click('#whySend'); await p.waitForTimeout(400);
+    ok('no leaves the entry alone', !(await find(ids[2])).void && !(await find(ids[2])).changed && await p.textContent('#t-approve') === 'Nothing to check');
+    await p.click('#tabbar [data-go=asks]'); await p.waitForTimeout(300); ok('answers are kept', await p.locator('#asksList [data-ask]').count() === 3 && /Not approved/.test(await p.textContent('#asksList'))); await shot(p, 'ap-answered');
+    await p.locator('#asksList [data-ask]').first().click(); ok('an answered one has no buttons', !(await p.isVisible('#askYes')) && !(await p.isVisible('#askCancel'))); await p.click('#askBackBtn'); await out();
+
+    await test('SUP-01'); ok('the supervisor hears about the answers', /admin answered 3 requests/.test(await p.textContent('#hAsk'))); await shot(p, 'ap-news'); await p.click('#hAsk'); await p.waitForTimeout(300); ok('and sees each one', await p.locator('#asksList [data-ask]').count() === 3); await shot(p, 'ap-mine');
+    await p.click('#asksBack'); await p.waitForTimeout(500); ok('read answers leave the first screen', !(await p.isVisible('#hAsk')));
+    await tab(p, 'records'); await open(p, ids[2]); ok('a no shows on the entry, and it can be asked again', /Admin said no: Hours are right/.test(await p.textContent('#recList [data-entry="' + ids[2] + '"]')) && await p.isVisible('#recList [data-act=remove][data-id="' + ids[2] + '"]'));
+    await p.click('#recList [data-act=remove][data-id="' + ids[2] + '"]'); await send(p, 'x'); await p.click('#s-askok [data-go=asks]'); await p.waitForTimeout(200); await p.locator('#asksList [data-ask]').first().click(); await p.click('#askCancel'); await p.waitForTimeout(300); ok('a request can be cancelled', (await asks(p)).pop().status === 'cancelled' && /Cancelled/.test(await p.textContent('#asksList')));
+    ok('the password change asks for the test password', await p.evaluate(() => !(JSON.parse(localStorage.getItem('al.passwords')) || {})['SUP-01']));
+    await p.context().close();
+
+    // An answer never doubles someone up, and never lands on an entry that moved on.
+    const q = await phone({ 'al.logs': [entry('a', 'EMP-1103', -1), entry('b', 'EMP-1103', -2, { by: 'SUP-12' }), entry('c', 'EMP-1215', -1)] });
+    await q.evaluate(() => { const l = JSON.parse(localStorage.getItem('al.logs')), { id, by, at, ...v } = l[0], mk = (rid, log, next) => ({ id: rid, kind: 'change', logId: log.id, by: 'SUP-07', at: new Date().toISOString(), why: 'x', seenAt: log.at, before: log, next, status: 'waiting' }); localStorage.setItem('al.requests', JSON.stringify([mk('R1', l[0], { ...v, start: l[1].start, end: l[1].end }), { ...mk('R2', l[2], v), seenAt: '2020-01-01T00:00:00.000Z' }])); });
+    await as(q, 'ADMIN-01'); await q.locator('[data-ask=R1]').click(); ok('a time that is taken cannot be approved', await q.isDisabled('#askYes') && /Already logged/.test(await q.textContent('#askBody')) && await q.isEnabled('#askNo')); await shot(q, 'ap-clash'); await q.click('#askBackBtn');
+    await q.locator('[data-ask=R2]').click(); ok('nor a request about an older version', await q.isDisabled('#askYes') && /changed after the request/.test(await q.textContent('#askBody')));
+    await q.setViewportSize({ width: 320, height: 568 }); ok('it fits a small phone', await noOverflow(q)); await q.context().close();
+
+    // Phones that already have the 1.5 samples receive the test supervisor's, once.
+    const o = await phone({ 'al.logs': [entry('sample-x', 'EMP-1103', -1, { sample: true }), entry('m', 'EMP-1215', -1)] }), n = (await logs(o)).length; ok('phones from before get the test supervisor\'s records only', n > 10 && (await logs(o)).filter((l) => l.by !== 'SUP-01').length === 2, n); await o.reload(); await o.waitForTimeout(300); ok('and only once', (await logs(o)).length === n); await o.context().close();
+
+    // Company lists: the public passwords stop working, and an admin comes from the Role column.
+    const c = await phone({ 'al.lists': SMALL, 'al.session': null }); ok('no test logins with company lists', !(await c.isVisible('#testLogins'))); await c.fill('#supId', 'ADMIN-01'); await c.fill('#pw', 'approver-demo'); await c.evaluate(() => { if (document.getElementById('loginTitle').textContent !== 'Sign in') document.getElementById('switchMode').click(); }); await c.fill('#pw', 'approver-demo'); await c.click('#loginBtn'); await c.waitForTimeout(300); ok('and their passwords do not work there', await c.isVisible('#s-login'));
+    await as(c, 'ADMIN-05'); ok('a person marked Admin in the lists is one', await c.isVisible('#s-approve')); await c.context().close();
+    const t = await phone({ 'al.session': { id: 'ADMIN-01', exp: Date.now() + 3600000 } }); await t.evaluate("go('setup')"); await unfold(t); const tpl = await file(t, () => t.click('#template')); const load = () => t.setInputFiles('#listFile', { name: 'l.xlsx', mimeType: '', buffer: fs.readFileSync(tpl.path) });
+    await load(); await t.waitForSelector('#setupMsg .err'); ok('a test login cannot load company lists', /test login/.test(await t.textContent('#setupMsg'))); await as(t, 'SUP-07'); await t.evaluate("go('setup')"); await load(); await t.waitForSelector('#setupMsg .ok'); ok('the test logins are gone once lists are loaded', await t.evaluate(() => { const s = JSON.parse(localStorage.getItem('al.lists')).sup; return !s['SUP-01'] && !s['ADMIN-01'] && s['ADMIN-05'].admin === true; })); await t.context().close();
+  }
+
   async function lists() {
     const p = await phone({ 'al.logs': [entry('s', 'EMP-1103', 0, { sample: true }), entry('a', 'EMP-1103', -1)] });
     await p.evaluate("go('setup')"); await unfold(p);
     const t = await file(p, () => p.click('#template'));
     await p.setInputFiles('#listFile', { name: 'lists.xlsx', mimeType: '', buffer: fs.readFileSync(t.path) }); await p.waitForSelector('#setupMsg .ok');
-    ok('the template loads back, and samples are cleared', /7 employees, 5 projects, 3 supervisors/.test(await p.textContent('#setupMsg')) && (await logs(p)).map((l) => l.id).join() === 'a', await p.textContent('#setupMsg'));
+    ok('the template loads back, and samples are cleared', /7 employees, 5 projects, 3 supervisors, 1 admin/.test(await p.textContent('#setupMsg')) && (await logs(p)).map((l) => l.id).join() === 'a', await p.textContent('#setupMsg'));
     const csv = async (text) => { await p.setInputFiles('#listFile', { name: 'l.csv', mimeType: 'text/csv', buffer: Buffer.from(text) }); await p.waitForTimeout(150); return p.textContent('#setupMsg'); };
     ok('CSV with other headings, extra title row and quotes loads', /Loaded 3 employees/.test(await csv('Staff list 2026\nEmp No;Full Name;Position;Level;Assigned Projects\nx1;"Test; ""One""";Tech;3;p-24031\nx2;<img src=x onerror=alert(1)>;Tech;Level 2;\nx3;=Three;Tech;IRATA L1;P-24031,P-24022')), await p.textContent('#setupMsg'));
     ok('levels and projects are read', await p.evaluate(() => JSON.parse(localStorage.getItem('al.lists')).emp.map((e) => e.level + ':' + e.projects.join('+')).join()) === 'L3:P-24031,L2:,L1:P-24031+P-24022');
@@ -211,9 +275,9 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   async function samples() {
     const p = await phone({ 'al.logs': null }), all = await logs(p), ups = await p.evaluate(() => JSON.parse(localStorage.getItem('al.updates')));
     const seen = await p.evaluate(() => ({ emp: DEMO.emp, prj: DEMO.prj, sup: DEMO.sup, cli: DEMO.cli }));
-    ok('the sample company has 60 people, 15 projects and 10 supervisors', seen.emp.length === 60 && Object.keys(seen.prj).length === 15 && Object.keys(seen.sup).length === 10);
-    ok('sample numbers are used once and point to something', new Set(seen.emp.map((e) => e.id)).size === 60 && seen.emp.every((e) => e.projects.length && e.projects.every((x) => seen.prj[x])) && Object.keys(seen.prj).every((x) => seen.prj[x].clients.every((c) => seen.cli[c]) && seen.emp.some((e) => e.projects.includes(x))));
-    ok('every supervisor has records and site reports', all.length > 1000 && Object.keys(seen.sup).every((s) => all.some((l) => l.by === s) && ups.some((u) => u.by === s)), String(all.length));
+    ok('the sample company has 63 people, 15 projects, 11 supervisors and an admin', seen.emp.length === 63 && Object.keys(seen.prj).length === 15 && Object.values(seen.sup).filter((x) => !x.admin).length === 11 && Object.values(seen.sup).filter((x) => x.admin).length === 1);
+    ok('sample numbers are used once and point to something', new Set(seen.emp.map((e) => e.id)).size === 63 && seen.emp.every((e) => e.projects.length && e.projects.every((x) => seen.prj[x])) && Object.keys(seen.prj).every((x) => seen.prj[x].clients.every((c) => seen.cli[c]) && seen.emp.some((e) => e.projects.includes(x))));
+    ok('every supervisor has records and site reports', all.length > 1000 && Object.keys(seen.sup).filter((s) => !seen.sup[s].admin).every((s) => all.some((l) => l.by === s) && ups.some((u) => u.by === s)), String(all.length));
     const hours = (l) => l.onRope + l.onOther + l.offRope + l.offOther + l.training, ends = {};
     ok('sample hours add up and are never in the future', all.every((l) => l.sample && Math.abs(hours(l) - (new Date(l.end) - new Date(l.start)) / 3600000) < 0.001 && l.ot <= hours(l) && new Date(l.at) <= new Date() && seen.prj[l.project].clients.includes(l.client)));
     ok('nobody is in two places at once', all.slice().sort((a, b) => a.start.localeCompare(b.start)).every((l) => { const free = !(ends[l.empId] > l.start); ends[l.empId] = l.end; return free; }));
@@ -330,9 +394,9 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     ok('trying again saves it', (await logs(p)).length === 3 && await p.isVisible('#s-logok') && /Priya Nair, 2.5 h/.test(await p.textContent('#logOkWho')));
     await p.goBack(); await p.waitForTimeout(550); ok('after saving, the phone\'s back button returns to the first screen', await p.isVisible('#s-home'));
     await go(p, 'bulk'); await p.goBack(); await p.waitForTimeout(550); ok('and works again after that', await p.isVisible('#s-home'));
-    await open(p, 'a'); await p.click('#crew [data-act=remove][data-id=a]'); await p.click('[data-why="Wrong person"]'); await p.click('[data-act=void]');
+    await open(p, 'a'); await p.click('#crew [data-act=remove][data-id=a]'); await p.click('[data-why="Wrong person"]'); await p.click('#whySend'); await p.waitForSelector('#s-askok.on'); await approveAll(p);
     ok('removing works from the first screen, with a reason', (await logs(p)).find((l) => l.id === 'a').void.why === 'Wrong person' && await p.locator('#crew [data-entry=a]').count() === 0);
-    await p.click('#toast button'); ok('Undo puts it back', !(await logs(p)).find((l) => l.id === 'a').void && await p.locator('#crew [data-entry=a]').count() === 1);
+    await p.evaluate(() => { const l = JSON.parse(localStorage.getItem('al.logs')); delete l.find((x) => x.id === 'a').void; localStorage.setItem('al.logs', JSON.stringify(l)); }); await p.reload(); await p.waitForTimeout(550);
     await go(p, 'log'); await p.fill('#q', 'Ahmed'); await p.click('#results [data-emp]'); await p.waitForTimeout(600);
     await p.click('#clash [data-see]'); await p.waitForTimeout(700); ok('an overlap links to the entry in the way', await p.isVisible('#s-records') && await p.locator('#recList [data-entry=a]').evaluate((d) => d.open));
     await unfold(p); await p.fill('#recSearch', 'zzz'); ok('an empty search says so', /Nothing matches "zzz"/.test(await p.textContent('#recList')));
@@ -487,7 +551,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
 
   const run = async (fn) => { try { await fn(); } catch (e) { ok(fn.name + ' finished', false, e.message.split('\n').slice(0, 3).join(' ')); } };
   const only = (process.argv[4] || '').split(',').filter(Boolean), pick = (fn) => !only.length || only.includes(fn.name); // optional: names of the groups to run
-  await Promise.all([samples, journeys, stages, look, correcting, reports, lists, sending, account, dark, controls, failures, sizes, authenticator].filter(pick).map(run));
+  await Promise.all([samples, journeys, stages, look, correcting, approvals, reports, lists, sending, account, dark, controls, failures, sizes, authenticator].filter(pick).map(run));
   if (pick(updates)) await run(updates); // on its own: it changes what the server sends
   ok('no page errors', !errors.length, errors.join(' | '));
   console.log(`\n${pass} passed, ${fail} failed`);

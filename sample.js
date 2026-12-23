@@ -65,7 +65,10 @@ const SAMPLE_PEOPLE = [
   [1417, 'L3', 'Owen Pritchard', 'Rope Access Supervisor', 'Rope Access', 'N', 'Monthly + OT', [24104]],
   [1421, 'L2', 'Junaid Malik', 'Welder', 'Mechanical', 'N', 'Hourly', [24104, 24045]],
   [1425, 'L1', 'Hari Shrestha', 'Rope Access Technician', 'Rope Access', 'N', 'Hourly', [24104]],
-  [1428, 'L1', 'Emeka Nwosu', 'Rigger', 'Lifting', 'N', 'Hourly', [24104, 24017]]
+  [1428, 'L1', 'Emeka Nwosu', 'Rigger', 'Lifting', 'N', 'Hourly', [24104, 24017]],
+  [1431, 'L3', 'Viktor Hansen', 'Rope Access Supervisor', 'Rope Access', 'C', 'Monthly + OT', [24110]],
+  [1435, 'L2', 'Lakshan Perera', 'Rope Access Technician', 'Rope Access', 'C', 'Hourly', [24110]],
+  [1438, 'L1', 'Benedict Owusu', 'Rope Access Technician', 'Rope Access', 'C', 'Hourly', [24110]]
 ];
 const DEMO = {
   sup: {
@@ -78,7 +81,9 @@ const DEMO = {
     'SUP-27': { name: 'P. Nambiar', site: 'Site G – Power station' },
     'SUP-30': { name: 'T. Haugen', site: 'Site H – Bridge' },
     'SUP-33': { name: 'J. Dela Rosa', site: 'Site J – Water plant' },
-    'SUP-36': { name: 'O. Bashir', site: 'Site K – Night works' }
+    'SUP-36': { name: 'O. Bashir', site: 'Site K – Night works' },
+    'SUP-01': { name: 'Test Supervisor', site: 'Site L – Silo' },
+    'ADMIN-01': { name: 'Test Admin', site: '', admin: true }
   },
   emp: SAMPLE_PEOPLE.map(([n, level, name, role, dept, shift, pay, projects]) => ({ id: 'EMP-' + n, level, name, role, dept, shift: SAMPLE_SHIFTS[shift], pay, projects: projects.map((p) => 'P-' + p) })),
   prj: {
@@ -103,14 +108,16 @@ const DEMO = {
     'C-3275': 'Client Foxtrot', 'C-3281': 'Client Golf', 'C-3282': 'Client Golf – North', 'C-3294': 'Client Hotel', 'C-3308': 'Client India', 'C-3317': 'Client Juliet', 'C-3326': 'Client Kilo'
   }
 };
+// Passwords of the two test logins. They are public, so they only work with the made-up lists above.
+const TEST_LOGINS = { 'SUP-01': 'supervisor-demo', 'ADMIN-01': 'approver-demo' };
 // The company list template shows a few rows as examples, not the whole sample company.
 const DEMO_FEW = {
-  sup: Object.fromEntries(Object.entries(DEMO.sup).slice(0, 3)), emp: DEMO.emp.slice(0, 7),
+  sup: { ...Object.fromEntries(Object.entries(DEMO.sup).slice(0, 3)), 'ADMIN-05': { name: 'H. Costa', site: 'Main office', admin: true } }, emp: DEMO.emp.slice(0, 7),
   prj: Object.fromEntries(Object.entries(DEMO.prj).slice(0, 5)), cli: DEMO.cli
 };
 
 // ---------- records ----------
-// Who runs which jobs, and what was done there. P-24110 has not started, so it has people but no records.
+// Who runs which jobs, and what was done there.
 const SAMPLE_JOBS = [
   { by: 'SUP-07', project: 'P-24031', site: 'Site A – Jetty', job: 'B1 AS 3031', offshore: true, work: ['Rigging and rope checks', 'Rust removal on the jetty piles', 'First coat on the jetty piles', 'Second coat on the jetty piles'] },
   { by: 'SUP-07', project: 'P-24022', site: 'Site A – Substation', job: 'B1 AS 3022', work: ['Cable tray supports fixed', 'Cable pulling on the north side', 'Cable pulling on the south side', 'Cable clamps and labels fitted'] },
@@ -125,7 +132,8 @@ const SAMPLE_JOBS = [
   { by: 'SUP-27', project: 'P-24081', site: 'Site G – Power station', job: 'B1 AS 3081', work: ['Old lightning tape removed', 'New lightning tape fixed', 'Earth connection tests'] },
   { by: 'SUP-30', project: 'P-24088', site: 'Site H – Bridge', job: 'B1 AS 3088', work: ['Cables 1 to 8 inspected', 'Cables 9 to 16 inspected', 'Cable clamps tightened'] },
   { by: 'SUP-33', project: 'P-24093', site: 'Site J – Water plant', job: 'B1 AS 3093', work: ['Pipe supports measured', 'Pipe supports welded', 'Pipe supports painted'] },
-  { by: 'SUP-36', project: 'P-24104', site: 'Site K – Conveyor', job: 'B1 AS 3104', night: true, work: ['Conveyor rollers replaced', 'Belt frame repairs', 'Guard rails fitted'] }
+  { by: 'SUP-36', project: 'P-24104', site: 'Site K – Conveyor', job: 'B1 AS 3104', night: true, work: ['Conveyor rollers replaced', 'Belt frame repairs', 'Guard rails fitted'] },
+  { by: 'SUP-01', project: 'P-24110', site: 'Site L – Silo', job: 'B1 AS 3110', work: ['Silo 1 inside cleaning', 'Silo 2 inside cleaning', 'Silo hatch repairs'] }
 ];
 const SAMPLE_NOTES = ['Stopped one hour for wind.', 'Stayed back to de-rig.', 'Helped the second team after lunch.', 'Rope changed after the morning check.'];
 const SAMPLE_WEEKS = 4;

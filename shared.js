@@ -80,7 +80,7 @@ function irataTable(rows) {
 function entryTable(rows) {
   const old = rows.some((r) => r.v !== 2); // extra columns only when older entries are present
   return [['Employee ID', 'Employee name', 'IRATA level', 'Project', 'Client', 'Start', 'End', 'Total hours', ...CATS.map((c) => c.csv), 'OT hours (part of total)', ...(old ? ['Uncategorised rope hours', 'Uncategorised non-rope hours'] : []), 'Remarks', 'Logged by', 'Logged at', 'Corrected'],
-    ...rows.map((r) => { const s = new Date(r.start), e = new Date(r.end); return [r.empId, r.empName, r.level, r.project, r.client, dayKey(s) + ' ' + fmtT(s), dayKey(e) + ' ' + fmtT(e), round2(entryHours(r)), ...CATS.map((c) => r.v === 2 ? r[c.k] : ''), r.ot, ...(old ? (r.v === 2 ? ['', ''] : [r.rope, r.nonrope]) : []), r.remarks, r.byName + ' (' + r.by + ')', dayKey(new Date(r.at)) + ' ' + fmtT(new Date(r.at)), r.changed ? 'Yes' : '']; })];
+    ...rows.map((r) => { const s = new Date(r.start), e = new Date(r.end); return [r.empId, r.empName, r.level, r.project, r.client, dayKey(s) + ' ' + fmtT(s), dayKey(e) + ' ' + fmtT(e), round2(entryHours(r)), ...CATS.map((c) => r.v === 2 ? r[c.k] : ''), r.ot, ...(old ? (r.v === 2 ? ['', ''] : [r.rope, r.nonrope]) : []), r.remarks, r.byName + ' (' + r.by + ')', dayKey(new Date(r.at)) + ' ' + fmtT(new Date(r.at)), r.changed ? 'Yes' + (r.ok ? ', approved by ' + (r.ok.byName || r.ok.by) : '') : '']; })];
 }
 function timesheetBook(rows, period) {
   const list = rows.filter((r) => inPeriod(r.start, period)).sort((a, b) => a.start.localeCompare(b.start) || a.empId.localeCompare(b.empId));
@@ -100,6 +100,7 @@ function cleanEntry(x) {
   ['empName', 'level', 'projectName', 'clientName', 'byName'].forEach((k) => { l[k] = str(x[k], 120); });
   if (isoDate(x.changed)) l.changed = isoDate(x.changed);
   if (x.void && typeof x.void === 'object') l.void = { at: isoDate(x.void.at), why: str(x.void.why, 200) };
+  if (x.ok && typeof x.ok === 'object') l.ok = { by: str(x.ok.by, 40), byName: str(x.ok.byName, 120), at: isoDate(x.ok.at), why: str(x.ok.why, 200) };
   if (Array.isArray(x.was)) l.was = x.was.slice(-20).map(cleanEntry).filter(Boolean);
   return l;
 }
