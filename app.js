@@ -223,7 +223,7 @@ const WIZ = {
 const lastStep = (w) => w.steps.length - 1;
 // Where to carry on: the first step with something missing, or the last step.
 const firstOpen = (w) => { const p = w.problems(), i = w.steps.findIndex((x) => p.some((y) => y.at === x.id)); return i < 0 ? lastStep(w) : i; };
-function wizOpen(kind) { const w = WIZ[kind]; w.ret = false; w.at = editing && kind === 'log' ? lastStep(w) : w.resume() ? firstOpen(w) : 0; w.from = w.at; openNote(w); }
+function wizOpen(kind) { const w = WIZ[kind]; w.ret = false; w.at = editing && kind === 'log' ? lastStep(w) : w.resume() ? firstOpen(w) : 0; w.from = w.seen = w.at; openNote(w); }
 function openNote(w) { const n = $(w.form).querySelector('[data-in=check] .note'); if (n) n.open = !!n.querySelector('textarea').value.trim(); }
 function wizGo(kind, to) {
   const w = WIZ[kind], i = typeof to === 'number' ? to : w.steps.findIndex((x) => x.id === to), back = i < w.at, f = $(w.form);
@@ -257,12 +257,25 @@ function answered(kind) {
   if (!w.steps[at].tap && w.steps[at].id !== 'ot') return;
   setTimeout(() => { if (screen === w.screen && w.at === at && !w.problems().some((p) => p.at === w.steps[at].id)) wizNext(kind); }, 260);
 }
+// The line of stages on top. A stage can be tapped once it has been seen and everything before it is answered,
+// so nobody lands on a question whose answer depends on one they skipped. Passwords only go back this way.
+const STAGE = { who: '<circle cx="12" cy="7.500" r="4"/><path d="M4 21c0-5 3-7.500 8-7.500s8 2.500 8 7.500"/>', when: '<circle cx="12" cy="12" r="9"/><path d="M12 6.500V12l4 2.500"/>', work: '<path d="M3 5h18M3 12h18M3 19h18"/><path d="M8 2.500v5M16 9.500v5M10 16.500v5" stroke-width="4"/>', ot: '<circle cx="10" cy="13" r="7.500"/><path d="M10 9v4l2.500 2M19 2v7M15.500 5.500h7"/>', project: '<path d="M4 21V6l8-3v18M12 9h8v12M2 21h20M8 9v.1M8 13v.1M8 17v.1M16 13v.1M16 17v.1"/>', check: '<path d="M4 13l5.500 5.500L20 6.500"/>' };
+Object.assign(STAGE, { day: '<circle cx="12" cy="12" r="4.500"/><path d="M12 1.500v3M12 19.500v3M1.500 12h3M19.500 12h3M4.500 4.500l2 2M17.500 17.500l2 2M4.500 19.500l2-2M17.500 6.500l2-2"/>', site: '<path d="M12 22c5-6 7-9 7-12.500a7 7 0 0 0-14 0C5 13 7 16 12 22z"/><circle cx="12" cy="9.500" r="2"/>', times: STAGE.when, crew: '<circle cx="9" cy="8" r="3.500"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6M16 5a3.500 3.500 0 0 1 0 6.500M18.500 14.500c2.300.8 3.500 2.500 3.500 5.500"/>', done: '<path d="M4 20l1-4.500L16.500 4l3.500 3.500L8.500 19zM14 6.500l3.500 3.500"/>', old: '<path d="M5 11h14v10H5zM8 11V7.500a4 4 0 0 1 8 0V11"/>', code: '<path d="M7 2h10v20H7zM11 18.500h2"/>', new: '<circle cx="7.500" cy="16" r="4.500"/><path d="M11 12.500L20.500 3M16.500 7l3.500 3.500"/>', again: STAGE.check });
+function paintSteps(kind, problems) {
+  const w = WIZ[kind], bad = w.steps.findIndex((x) => problems.some((p) => p.at === x.id)), open = bad < 0 ? lastStep(w) : bad;
+  w.seen = Math.max(w.seen || 0, w.at);
+  $(w.q + 'Steps').innerHTML = w.steps.map((x, i) => {
+    const here = i === w.at, can = here || i < w.at || (kind !== 'pass' && i <= w.seen && i <= open), done = i < w.at || (can && i < open);
+    return '<button type="button" class="' + (here ? 'here' : done ? 'done' : can ? 'can' : '') + '" data-kind="' + kind + '" data-stage="' + i + '" aria-label="' + esc(x.q) + '"' + (here ? ' aria-current="step"' : '') + (can ? '' : ' disabled') + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + STAGE[x.id] + '</svg><i></i></button>';
+  }).join('');
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-stage]'); if (!b) return; const w = WIZ[b.dataset.kind], i = +b.dataset.stage; if (i !== w.at) { w.ret = false; wizGo(b.dataset.kind, i); } });
 function wizPaint(kind, problems) {
   const w = WIZ[kind], st = w.steps[w.at], f = $(w.form), last = w.at === lastStep(w), mine = problems.filter((p) => p.at === st.id), first = (last ? problems : mine)[0];
   f.dataset.now = st.id;
   f.querySelectorAll('[data-in]').forEach((x) => x.classList.toggle('hide', !x.dataset.in.split(' ').includes(st.id)));
   if ($(w.q).textContent !== st.q) $(w.q).textContent = st.q;
-  $(w.q + 'Steps').innerHTML = w.steps.map((x, i) => '<i' + (i <= w.at ? ' class="on"' : '') + '></i>').join('');
+  paintSteps(kind, problems);
   const next = f.querySelector('.action [data-next]'), send = f.querySelector('.action [type=submit]'), hint = $(w.hint), wait = st.tap && mine.length;
   next.classList.toggle('hide', last); next.disabled = mine.length > 0; next.textContent = w.ret ? 'Done' : 'Next';
   send.classList.toggle('hide', !last); send.disabled = problems.length > 0;
