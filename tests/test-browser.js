@@ -3,6 +3,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { chromium, devices } = require('playwright');
 const dir = path.resolve(process.argv[2]), shots = process.argv[3];
+const VERSION = /VERSION = '([\d.]+)'/.exec(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8'))[1];
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (!cond && extra !== '' ? '  [' + extra + ']' : '')); };
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
@@ -26,6 +27,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   async function phone(storage, opts = {}) {
     const ctx = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined, serviceWorkers: 'block', acceptDownloads: true, ...opts });
     await ctx.addInitScript((s) => { if (!sessionStorage.getItem('primed')) { sessionStorage.setItem('primed', '1'); Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, JSON.stringify(v))); } }, { 'al.session': { id: 'SUP-07', exp: Date.now() + 3600000 }, 'al.logs': [], ...storage });
+    await ctx.addInitScript((v) => localStorage.setItem('al.version', v), VERSION);
     const page = await ctx.newPage(); watch(page); await page.goto(base); await page.waitForTimeout(550);
     return page;
   }
@@ -427,19 +429,25 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     const now = swap;
     swap = (n, b) => n === 'sw.js' ? "self.addEventListener('install',e=>e.waitUntil(caches.open('anchorlog-v9').then(c=>c.add('./')).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>e.respondWith(caches.match(e.request).then(r=>e.request.mode!=='navigate'&&r||fetch(e.request))));" : b;
     await p.goto(base); await p.waitForFunction(() => navigator.serviceWorker.controller);
+    ok('a first visit has no loading screen', !(await p.isVisible('#loadingNew')));
+    await p.evaluate(() => { localStorage.removeItem('al.version'); localStorage.setItem('al.passwords', '{}'); });
     swap = now; await p.reload();
     let keys = []; for (let i = 0; i < 40 && !(keys.length === 1 && keys[0].startsWith('anchorlog-app-')); i++) { await p.waitForTimeout(150); keys = await p.evaluate(() => caches.keys()); }
+    ok('someone coming from a version before this one sees it too', await p.isVisible('#loadingNew')); await p.waitForSelector('#loadingNew', { state: 'hidden' });
     ok('phones on the old version move to this one by themselves', keys.length === 1 && keys[0].startsWith('anchorlog-app-'), keys.join());
     await p.reload(); await p.waitForTimeout(300); ok('no update offered when current', !(await p.isVisible('#update')));
     await ctx.setOffline(true); await p.reload(); ok('opens offline', await p.isVisible('#s-login'));
     await p.goto(base + 'office.html'); ok('office page opens offline', await p.isVisible('#drop')); await ctx.setOffline(false); await p.goto(base);
-    const v = /VERSION = '([\d.]+)'/.exec(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8'))[1];
+    const v = VERSION;
     swap = (n, b) => /\.(html|js)$/.test(n) ? b.split(v).join('9.9') : b;
     await p.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r.update())); await p.waitForSelector('#update:not(.hide)');
     ok('new version waits for the person', /Version (?!9\.9)/.test(await p.textContent('#s-login .ver')));
     await p.reload(); await p.waitForSelector('#update:not(.hide)'); ok('until then the old version stays whole', !/9\.9/.test(await p.textContent('#s-login .ver')));
-    await p.click('#doUpdate'); await p.waitForFunction(() => /9\.9/.test(document.querySelector('#s-login .ver').textContent));
-    ok('Update switches to the new version', true); swap = now;
+    const began = Date.now(); await p.click('#doUpdate'); await p.waitForTimeout(200); ok('Update shows the loading screen at once', await p.isVisible('#loadingNew'));
+    await p.waitForFunction(() => /9\.9/.test(document.querySelector('#s-login .ver').textContent));
+    ok('Update switches to the new version', true); ok('the loading screen goes on over the reload', await p.isVisible('#loadingNew')); if (shots) await p.screenshot({ path: path.join(shots, 'updating.png') });
+    await p.waitForSelector('#loadingNew', { state: 'hidden' }); const took = Date.now() - began; ok('it lasts 4 to 7 seconds, then the app is there', took > 4000 && took < 7000 && await p.isVisible('#s-login'), took);
+    await p.reload(); await p.waitForTimeout(200); ok('and does not come back', !(await p.isVisible('#loadingNew'))); swap = now;
     await ctx.close();
   }
 

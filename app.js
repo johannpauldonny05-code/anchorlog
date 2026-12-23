@@ -1462,7 +1462,11 @@ $('clearYes').onclick = async () => {
 // A new version downloads in the background and is swapped in whole, when the person taps Update
 // or the next time the app is fully closed. That way a half-filled form is never interrupted.
 let swReg = null;
-function offerUpdate(worker) { $('update').classList.remove('hide'); $('doUpdate').onclick = () => { $('doUpdate').disabled = true; worker.postMessage('update'); }; }
+function offerUpdate(worker) { $('update').classList.remove('hide'); $('doUpdate').onclick = () => { 
+  $('doUpdate').disabled = true; startUpdateScreen(); setTimeout(() => worker.postMessage('update'), 500); // so the screen is seen before the reload
+  // The new version normally takes over within a second and reloads the page. If it can't, give the app back.
+  setTimeout(() => { endUpdateScreen(); $('doUpdate').disabled = false; toast('The update did not finish. Please try again.'); }, 9000);
+}; }
 if ('serviceWorker' in navigator) addEventListener('load', async () => {
   let reloading = false; const hadOne = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading || !hadOne || !$('doUpdate').disabled) return; reloading = true; location.reload(); });
