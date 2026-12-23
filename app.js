@@ -24,6 +24,8 @@ const localInput = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + 
 const parseLocal = (s) => { if (!s) return null; const d = new Date(s); return isNaN(d) ? null : d; };
 const todayKey = () => dayKey(new Date());
 const fmtDay = (d) => dayKey(d) === todayKey() ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+// The date itself, never "Today", for the questions and answers about when somebody worked.
+const fmtDate = (d) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const num = (v) => { const n = parseFloat(v); return isFinite(n) && n > 0 ? n : 0; };
 const supLabel = (id) => (SUP[id] ? SUP[id].name + ' (' + id + ')' : id);
 const prjName = (p) => (PRJ[p] ? PRJ[p].name : '');
@@ -492,7 +494,8 @@ function pickEmp(id) {
 }
 function fillProjects() {
   const e = sel && emp(sel);
-  const ids = e ? projectsOf(e) : [];
+  const ids = e ? [...projectsOf(e)] : [], was = editing && allLogs().find((l) => l.id === editing);
+  if (was && was.empId === sel && PRJ[was.project] && !ids.includes(was.project)) ids.push(was.project); // a replacement worker, logged on a project that is not theirs
   const cur = $('project').value;
   $('project').innerHTML = '<option value="">' + (e ? 'Select project' : 'Select an employee first') + '</option>' + ids.map((p) => '<option value="' + esc(p) + '">' + esc(both(p, prjName(p))) + '</option>').join('');
   $('project').disabled = !e;
@@ -541,7 +544,7 @@ function check() {
   else if (d > 24) need('when', 'A shift must be under 24 hours');
   else problems.push(...splitProblems(d, split, ot));
   const a = parseLocal($('start').value), b = parseLocal($('end').value);
-  if (d > 0 && startsLate(a)) need('when', LATE);
+  const wrongDay = a && dayProblem(a, editDay()); if (wrongDay) need('when', wrongDay);
   const clash = sel && clashOf(sel, { a, b, d }, liveLogs(), editing);
   if (clash) need('when', 'This time is already logged');
   if (!$('project').value) need('project', 'Choose a project');
@@ -549,7 +552,12 @@ function check() {
   return { d, split, ot, sum, problems, clash };
 }
 const LATE = 'The start can\'t be after today';
-const startsLate = (a) => dayKey(a) > todayKey();
+// How many days back hours can be logged. 1 means today and the day before.
+const DAYS_BACK = 1;
+const daysAgo = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return d; };
+// keep: the day a corrected entry already has, which stays allowed however old it is.
+const dayProblem = (a, keep) => dayKey(a) > todayKey() ? LATE : dayKey(a) < dayKey(daysAgo(DAYS_BACK)) && dayKey(a) !== keep ? 'Choose the date' : '';
+const editDay = () => { const l = editing && allLogs().find((x) => x.id === editing); return l ? dayKey(new Date(l.start)) : ''; };
 const listText = (problems) => problems.map((p) => p.t).join('. ') + '.';
 function putRest(input, c) { input.value = round2(num(input.value) + c.d - c.sum); input.dispatchEvent(new Event('input', { bubbles: true })); }
 // Updates the rope, the running total and the "put the rest here" labels of one set of hours.
@@ -586,17 +594,20 @@ document.addEventListener('click', (e) => {
 });
 $('split').innerHTML = hoursHtml(Object.fromEntries([...CATS.map((c) => c.k), 'ot'].map((k) => [k, ''])), true);
 // The big times and dates are text; the phone's own date and time picker sits invisibly on top.
+const pairOf = (i) => { const own = i.closest('[data-own]'); return own ? ['start', 'end'].map((k) => own.querySelector('[data-f=' + k + ']')) : i.closest('#bulkForm') ? [$('bStart'), $('bEnd')] : [$('start'), $('end')]; };
+const nextDay = (i, d) => { const [s, e] = pairOf(i), a = parseLocal(s.value); return i === e && a && dayKey(d) > dayKey(a); };
 function paintTiles() {
   document.querySelectorAll('.tile').forEach((t) => {
     const i = t.querySelector('input'), d = i.type === 'time' ? null : parseLocal(i.value);
     t.querySelector('b').textContent = i.type === 'time' ? i.value || '--:--' : d ? fmtT(d) : '--:--';
-    if (t.querySelector('em')) t.querySelector('em').textContent = d ? fmtDay(d) : 'Pick a time';
+    if (t.querySelector('em')) t.querySelector('em').textContent = d ? (nextDay(i, d) ? 'Next day, ' : '') + fmtDate(d) : 'Pick a time';
   });
 }
 document.addEventListener('click', (e) => {
-  const t = e.target.closest('.tile'); if (t && matchMedia('(hover: hover)').matches) { try { t.querySelector('input').showPicker(); } catch (err) {} }
+  const t = e.target.closest('label.tile'); if (t && matchMedia('(hover: hover)').matches) { try { t.querySelector('input').showPicker(); } catch (err) {} }
   const s = e.target.closest('[data-step]'); if (!s) return;
-  const i = s.parentNode.querySelector('input'), by = +s.dataset.step, own = s.closest('[data-own]');
+  const i = s.parentNode.querySelector('input'), by = +s.dataset.step * (s.parentNode.querySelector('[data-f=ot]') ? 0.5 : 1), // overtime goes in half hours
+    own = s.closest('[data-own]');
   let add = by;
   if (by > 0 && CATS.some((c) => c.k === i.dataset.f)) { // finish on the exact total, e.g. a last half hour
     const c = own ? personHours(own.dataset.own) : s.closest('#bHours') ? hoursOf(groupHours()) : check(), left = round2(c.d - c.sum);
@@ -604,7 +615,7 @@ document.addEventListener('click', (e) => {
   }
   i.value = round2(Math.max(0, num(i.value) + add)) || ''; i.dispatchEvent(new Event('input', { bubbles: true }));
 });
-const spanText = (a, b) => fmtDay(a) + ', ' + fmtT(a) + ' to ' + (dayKey(a) === dayKey(b) ? '' : fmtDay(b) + ' ') + fmtT(b);
+const spanText = (a, b) => fmtDate(a) + ', ' + fmtT(a) + ' to ' + (dayKey(a) === dayKey(b) ? '' : fmtDate(b) + ' ') + fmtT(b);
 const workText = (split) => CATS.filter((c) => split[c.k] > 0).map((c) => c.label + ' ' + fmtH(split[c.k])).join(', ') || 'Not chosen';
 function renderLog() {
   renderSearch();
@@ -659,7 +670,7 @@ $('logForm').onsubmit = (e) => {
   if (!save(K.logs, allLogs().concat(entry))) return;
   const e2 = emp(entry.empId), s = new Date(entry.start), en = new Date(entry.end);
   $('logOkWho').textContent = e2.name + ', ' + fmtH(c.sum); $('logOkRope').innerHTML = ropeHtml(entry);
-  const rows = [['Time', fmtDay(s) + ' ' + fmtT(s) + ' to ' + (dayKey(s) === dayKey(en) ? '' : fmtDay(en) + ' ') + fmtT(en)], ['Work', breakdownText(entry)], ['Project', both(entry.project, prjName(entry.project))], ['Client', both(entry.client, cliName(entry.client))]];
+  const rows = [['Time', spanText(s, en)], ['Work', breakdownText(entry)], ['Project', both(entry.project, prjName(entry.project))], ['Client', both(entry.client, cliName(entry.client))]];
   if (entry.remarks) rows.push(['Remarks', entry.remarks]);
   rows.push(['Logged by', supLabel(me)]);
   $('logOkList').innerHTML = rows.map(([k, v]) => '<div><span>' + esc(k) + '</span><span>' + esc(v) + '</span></div>').join('');
@@ -705,7 +716,7 @@ function editEntry(id) {
   $('start').value = localInput(new Date(l.start)); $('end').value = localInput(new Date(l.end));
   CATS.forEach((c) => { $(c.k).value = l.v === 2 && l[c.k] ? l[c.k] : ''; });
   $('ot').value = l.ot || ''; $('remarks').value = l.remarks || ''; $('rc').textContent = $('remarks').value.length + ' / 500 characters';
-  $('project').value = projectsOf(emp(l.empId)).includes(l.project) ? l.project : ''; fillClients();
+  $('project').value = PRJ[l.project] ? l.project : ''; fillClients();
   if ($('project').value && PRJ[l.project].clients.includes(l.client)) $('client').value = l.client;
   go('log');
 }
@@ -827,37 +838,108 @@ $('askNo').onclick = () => askReason({ title: 'Say no?', text: 'The hours stay a
 $('askCancel').onclick = async () => { if (await cancelRequest(askId)) { askBack(); toast('Request cancelled. The hours stay as they are.'); } };
 
 // ---------- shift shortcuts ----------
-// Chips above the start and end boxes. The dates move together, so a night shift still ends the next day.
+// The date and shift buttons above the start and finish. Only the day of the start is chosen; a finish that is
+// earlier on the clock than the start is on the next day.
 const SUN = '<svg class="pic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="16" cy="16" r="6"/><path d="M16 3v3M16 26v3M3 16h3M26 16h3M7 7l2 2M23 23l2 2M7 25l2-2M23 9l2-2"/></svg>', MOON = '<svg class="pic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M25 19.500A10.500 10.500 0 0 1 12.500 7a10.500 10.500 0 1 0 12.500 12.500z"/></svg>';
-const WHEN = [[['today', 'Today'], ['yest', 'Yesterday']], [['day', SUN + 'Day<small>07:00–17:00</small>'], ['night', MOON + 'Night<small>19:00–05:00</small>']]];
+const SHIFTS = [['day', SUN + 'Day<small>07:00–17:00</small>'], ['night', MOON + 'Night<small>19:00–05:00</small>']];
 const clockOf = (l) => fmtT(new Date(l.start)) + '–' + fmtT(new Date(l.end));
 function lastShift() { return myLogs().sort((a, b) => b.at.localeCompare(a.at))[0]; }
 function showWhen(sId, eId, boxId) {
-  const a = parseLocal($(sId).value), b = parseLocal($(eId).value), last = lastShift(), y = new Date(); y.setDate(y.getDate() - 1);
+  const a = parseLocal($(sId).value), b = parseLocal($(eId).value), last = lastShift(), keep = sId === 'start' ? editDay() : '';
+  const days = Array.from({ length: DAYS_BACK + 1 }, (x, i) => daysAgo(DAYS_BACK - i)); if (keep && keep < dayKey(days[0])) days.unshift(new Date(keep + 'T12:00'));
   const now = a && b ? fmtT(a) + '–' + fmtT(b) : '';
-  const on = { today: a && dayKey(a) === todayKey(), yest: a && dayKey(a) === dayKey(y), day: now === '07:00–17:00', night: now === '19:00–05:00', last: last && now === clockOf(last) };
-  const shifts = [...WHEN[1]]; if (last && !['07:00–17:00', '19:00–05:00'].includes(clockOf(last))) shifts.push(['last', SUN + 'Last time<small>' + clockOf(last) + '</small>']);
-  $(boxId).innerHTML = [['Day', WHEN[0]], ['Shift', shifts]].map(([name, list]) => '<div class="seg big" role="group" aria-label="' + name + '">' + list.map(([k, t]) => '<button type="button" data-when="' + k + '" aria-pressed="' + !!on[k] + '">' + t + '</button>').join('') + '</div>').join('');
+  const on = { ...(a && { [dayKey(a)]: true }), day: now === '07:00–17:00', night: now === '19:00–05:00', last: last && now === clockOf(last) };
+  const shifts = [...SHIFTS]; if (last && !['07:00–17:00', '19:00–05:00'].includes(clockOf(last))) shifts.push(['last', SUN + 'Last time<small>' + clockOf(last) + '</small>']);
+  $(boxId).innerHTML = [['Date', days.map((d) => [dayKey(d), '<small>' + d.toLocaleDateString('en-GB', { weekday: 'long' }) + '</small>' + d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })])], ['Shift', shifts]].map(([name, list]) => '<div class="seg big" role="group" aria-label="' + name + '">' + list.map(([k, t]) => '<button type="button" data-when="' + k + '" aria-pressed="' + !!on[k] + '">' + t + '</button>').join('') + '</div>').join('');
+}
+// Start and finish, as the form keeps them, for a day and two clock times.
+function shiftOn(day, from, till) {
+  const a = parseLocal(dayKey(day) + 'T' + from), b = parseLocal(dayKey(day) + 'T' + till);
+  if (till < from) b.setDate(b.getDate() + 1);
+  return [localInput(a), localInput(b)];
 }
 function setWhen(sId, eId, k) {
   let a = parseLocal($(sId).value), b = parseLocal($(eId).value);
   if (!a) { a = new Date(); a.setHours(7, 0, 0, 0); }
   if (!b || b <= a) { b = new Date(a); b.setHours(a.getHours() + 10); }
-  const at = (d, hm) => { const [h, m] = hm.split(':'); const x = new Date(d); x.setHours(+h, +m, 0, 0); return x; };
-  if (k === 'today' || k === 'yest') {
-    const to = new Date(); if (k === 'yest') to.setDate(to.getDate() - 1);
-    const s = at(to, fmtT(a)), len = b - a; a = s; b = new Date(s.getTime() + len);
-  } else {
-    const last = lastShift(), [from, till] = k === 'day' ? ['07:00', '17:00'] : k === 'night' ? ['19:00', '05:00'] : clockOf(last).split('–');
+  let from = fmtT(a), till = fmtT(b);
+  if (/^\d{4}-/.test(k)) a = new Date(k + 'T12:00');
+  else {
+    [from, till] = k === 'day' ? ['07:00', '17:00'] : k === 'night' ? ['19:00', '05:00'] : clockOf(lastShift()).split('–');
     // Logged in the morning, a night shift is the one that just finished.
     if (till <= from && new Date().getHours() < 12 && dayKey(a) === todayKey()) a.setDate(a.getDate() - 1);
-    a = at(a, from); b = at(a, till); if (b <= a) b.setDate(b.getDate() + 1);
   }
-  $(sId).value = localInput(a); $(eId).value = localInput(b);
+  [$(sId).value, $(eId).value] = shiftOn(a, from, till);
   $(sId).dispatchEvent(new Event('input', { bubbles: true }));
 }
 $('logWhen').onclick = (e) => { const b = e.target.closest('[data-when]'); if (b) setWhen('start', 'end', b.dataset.when); };
 $('bulkWhen').onclick = (e) => { const b = e.target.closest('[data-when]'); if (b) setWhen('bStart', 'bEnd', b.dataset.when); };
+
+// ---------- the time wheel ----------
+// Tapping Start or Finish opens it. Turn the hours and minutes, or type the time; only the clock changes, not the date.
+const ROW_H = 46; // the height of one row, the same as in app.css
+let clock = null; // { input, h, m } while it is open
+// "7", "730", "0730" and "7:30" are all understood. Anything that is not a time gives null.
+function readClock(t) {
+  const s = t.trim(), parts = s.match(/^(\d{1,2})[:. ](\d{1,2})$/), n = s.replace(/\D/g, '');
+  if (!parts && !/^\d{1,4}$/.test(s)) return null;
+  const h = +(parts ? parts[1] : n.length < 3 ? n : n.slice(0, -2)), m = +(parts ? parts[2] : n.length < 3 ? 0 : n.slice(-2));
+  return h < 24 && m < 60 ? { h, m } : null;
+}
+const wheelRows = (k) => { const step = k === 'h' ? 1 : 5, all = Array.from({ length: k === 'h' ? 24 : 12 }, (x, i) => i * step); if (!all.includes(clock[k])) all.push(clock[k]); return all.sort((a, b) => a - b); };
+const wheelHtml = (k, name) => '<div class="wheel" data-wheel="' + k + '" tabindex="0" role="spinbutton" aria-label="' + name + '"' + (k === 'h' ? ' autofocus' : '') + '></div>';
+function openClock(input) {
+  const [s] = pairOf(input), d = parseLocal(input.value) || daysAgo(0), first = input === s;
+  clock = { input, h: d.getHours(), m: d.getMinutes() };
+  $('sheetBody').innerHTML = '<div class="clocktop"><h2 id="sheetTitle">' + (first ? 'Start time' : 'Finish time') + '</h2><label for="clockText">Type it<input type="text" id="clockText" inputmode="numeric" maxlength="5" autocomplete="off"></label></div>' +
+    '<div class="wheels">' + wheelHtml('h', 'Hour') + '<b aria-hidden="true">:</b>' + wheelHtml('m', 'Minutes') + '</div><p class="err hide" id="clockErr" role="alert">That is not a time. Type it like 07:30.</p>' +
+    '<div class="two"><button type="button" class="btn ghost" data-close>Cancel</button><button type="button" class="btn" id="clockSet">Set time</button></div>';
+  $('sheet').showModal();
+  turnWheels(); showClock();
+}
+const wheels = () => [...document.querySelectorAll('#sheetBody [data-wheel]')];
+// Puts both wheels on the chosen time.
+function turnWheels() {
+  wheels().forEach((w) => {
+    const rows = wheelRows(w.dataset.wheel), key = rows.join();
+    if (w.dataset.rows !== key) { w.dataset.rows = key; w.innerHTML = rows.map((n) => '<span data-n="' + n + '">' + pad(n) + '</span>').join(''); }
+    w.scrollTop = rows.indexOf(clock[w.dataset.wheel]) * ROW_H;
+  });
+}
+function showClock() {
+  wheels().forEach((w) => { const v = clock[w.dataset.wheel]; w.setAttribute('aria-valuenow', v); w.querySelectorAll('span').forEach((x) => x.classList.toggle('on', +x.dataset.n === v)); });
+  if (document.activeElement !== $('clockText')) $('clockText').value = pad(clock.h) + ':' + pad(clock.m);
+  $('clockErr').classList.add('hide');
+}
+function setClock() {
+  const t = readClock($('clockText').value);
+  if (!t) { $('clockErr').classList.remove('hide'); shake($('clockErr')); buzz(30); return; }
+  Object.assign(clock, t);
+  const { input, h, m } = clock, [s, e] = pairOf(input), at = pad(h) + ':' + pad(m), own = input.closest('[data-own]');
+  const from = input === s ? at : s.value.slice(11, 16), till = input === e ? at : e.value.slice(11, 16);
+  [s.value, e.value] = own ? ownShift(from, till) : shiftOn(parseLocal(s.value) || new Date(), from, till);
+  $('sheet').close();
+  [s, e].forEach((i) => i.dispatchEvent(new Event('input', { bubbles: true })));
+}
+document.addEventListener('click', (e) => { const t = e.target.closest('button.tile'); if (t) openClock(t.querySelector('input')); });
+$('sheetBody').addEventListener('scroll', (e) => {
+  const w = e.target.closest && e.target.closest('[data-wheel]'); if (!w || !clock) return;
+  const x = w.children[Math.max(0, Math.min(w.children.length - 1, Math.round(w.scrollTop / ROW_H)))], k = w.dataset.wheel;
+  if (!x || +x.dataset.n === clock[k]) return;
+  if (document.activeElement === $('clockText')) $('clockText').blur();
+  clock[k] = +x.dataset.n; showClock();
+}, true);
+$('sheetBody').addEventListener('click', (e) => {
+  if (e.target.id === 'clockSet') setClock();
+  const x = e.target.closest('[data-wheel] span'); if (x) x.parentNode.scrollTo({ top: [...x.parentNode.children].indexOf(x) * ROW_H, behavior: 'smooth' });
+});
+$('sheetBody').addEventListener('input', (e) => { if (e.target.id !== 'clockText') return; const t = readClock(e.target.value); if (t) { Object.assign(clock, t); turnWheels(); showClock(); } });
+$('sheetBody').addEventListener('focusin', (e) => { if (e.target.id === 'clockText') e.target.select(); });
+$('sheetBody').addEventListener('keydown', (e) => {
+  if (e.target.id === 'clockText' && e.key === 'Enter') { e.preventDefault(); setClock(); }
+  const w = e.target.closest('[data-wheel]'), by = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!w || !by) return;
+  e.preventDefault(); w.scrollTop = (Math.round(w.scrollTop / ROW_H) + by) * ROW_H;
+});
 
 // ---------- unfinished forms ----------
 // What is typed is kept as it is typed, so a phone call or a closed app does not lose it.
@@ -871,12 +953,12 @@ const DRAFTS = {
     put: (d) => { if (d.sel && !emp(d.sel)) return; if (d.sel) pickEmp(d.sel); L_FIELDS.forEach((k) => { $(k).value = d.f[k] ?? ''; if (k === 'project') fillClients(); }); $('rc').textContent = $('remarks').value.length + ' / 500 characters'; }
   },
   bulk: {
-    read: () => ({ picked: [...bulk.picked], own: bulk.own, project: $('bProject').value, client: $('bClient').value, group: { ...groupHours(), remarks: $('bRemarks').value } }),
+    read: () => ({ picked: [...bulk.picked], own: bulk.own, extra: bulk.extra, project: $('bProject').value, client: $('bClient').value, group: { ...groupHours(), remarks: $('bRemarks').value } }),
     put: (d) => {
       if (!PRJ[d.project]) return;
-      const inCrew = (id) => crewOf(d.project).some((e) => e.id === id);
+      const extra = (d.extra || []).filter(emp), inCrew = (id) => extra.includes(id) || crewOf(d.project).some((e) => e.id === id);
       $('bProject').value = d.project; fillBulkClients(); if (PRJ[d.project].clients.includes(d.client)) $('bClient').value = d.client;
-      bulk = { picked: new Set(d.picked.filter(inCrew)), own: Object.fromEntries(Object.entries(d.own).filter(([id]) => inCrew(id))) };
+      bulk = { picked: new Set(d.picked.filter(inCrew)), own: Object.fromEntries(Object.entries(d.own).filter(([id]) => inCrew(id))), extra };
       setGroup(d.group);
     }
   },
@@ -888,7 +970,7 @@ const DRAFTS = {
 function setGroup(g) {
   $('bStart').value = g.start; $('bEnd').value = g.end;
   $('bHours').innerHTML = hoursHtml(g); $('bRemarks').value = g.remarks || ''; $('bRc').textContent = $('bRemarks').value.length + ' / 500 characters';
-  renderBulkList();
+  alignOwn(); renderBulkList();
 }
 function saveDraft(kind) { if (!me) return; const all = load(K.drafts, {}); (all[me] = all[me] || {})[kind] = { at: new Date().toISOString(), ...DRAFTS[kind].read() }; save(K.drafts, all); }
 function clearDraft(kind) { const all = load(K.drafts, {}); if (!all[me] || !all[me][kind]) return; delete all[me][kind]; save(K.drafts, all); }
@@ -917,7 +999,7 @@ function lastCrews() {
   const live = liveLogs(), day = (l) => dayKey(new Date(l.start)), done = new Set(live.filter((l) => day(l) === today).map((l) => l.empId));
   const before = live.filter((l) => l.by === me && day(l) < today && day(l) >= dayKey(from)), last = before.map(day).sort().pop();
   const groups = {};
-  before.filter((l) => day(l) === last && !done.has(l.empId) && crewOf(l.project).some((e) => e.id === l.empId)).forEach((l) => { (groups[l.project] = groups[l.project] || {})[l.empId] = l; });
+  before.filter((l) => day(l) === last && !done.has(l.empId) && emp(l.empId) && PRJ[l.project]).forEach((l) => { (groups[l.project] = groups[l.project] || {})[l.empId] = l; });
   return Object.entries(groups).map(([project, people]) => ({ project, logs: Object.values(people) }));
 }
 function renderRepeat() {
@@ -939,16 +1021,19 @@ $('repeat').onclick = (e) => {
   resetBulk();
   $('bProject').value = c.project; fillBulkClients();
   if (PRJ[c.project].clients.includes(c.logs[0].client)) $('bClient').value = c.logs[0].client;
-  bulk = { picked: new Set(shifted.map((x) => x.id)), own: Object.fromEntries(shifted.filter((x) => x.key !== top.key).map((x) => [x.id, x.v])) };
+  bulk = { picked: new Set(shifted.map((x) => x.id)), own: Object.fromEntries(shifted.filter((x) => x.key !== top.key).map((x) => [x.id, x.v])), extra: shifted.map((x) => x.id).filter((id) => !crewOf(c.project).some((e) => e.id === id)) };
   setGroup(top.v);
   go('bulk');
 };
 
 // ---------- bulk log (one project, many employees) ----------
 // bulk.picked: ticked employee ids. bulk.own: id -> that person's own times and hours, when they differ from the group.
-let bulk = { picked: new Set(), own: {} };
+// bulk.extra: people added by hand, such as a replacement, who are not on this project in the list.
+const noCrew = () => ({ picked: new Set(), own: {}, extra: [] });
+let bulk = noCrew();
 const NO_HOURS = Object.fromEntries([...CATS.map((c) => c.k), 'ot'].map((k) => [k, '']));
 const crewOf = (project) => project ? EMP.filter((e) => projectsOf(e).includes(project)) : [];
+const bulkCrew = () => { const c = crewOf($('bProject').value); return c.concat(bulk.extra.map(emp).filter((e) => e && !c.includes(e))); };
 // Every project, with the ones this supervisor logged most recently first.
 function projectsByUse() {
   const recent = [...new Set(myLogs().sort((a, b) => b.at.localeCompare(a.at)).map((l) => l.project))].filter((p) => PRJ[p]);
@@ -956,7 +1041,7 @@ function projectsByUse() {
 }
 function resetBulk() {
   draftNote.bulk = null; $('bFilter').value = '';
-  bulk = { picked: new Set(), own: {} };
+  bulk = noCrew();
   $('bProject').innerHTML = '<option value="">Select project</option>' + projectsByUse().map((p) => '<option value="' + esc(p) + '">' + esc(both(p, prjName(p))) + '</option>').join('');
   const s = new Date(); s.setHours(7, 0, 0, 0); const en = new Date(s); en.setHours(17, 0);
   $('bStart').value = localInput(s); $('bEnd').value = localInput(en);
@@ -979,16 +1064,24 @@ function groupHours() {
 function hoursOf(v) {
   const a = parseLocal(v.start), b = parseLocal(v.end), d = a && b ? (b - a) / 3600000 : 0;
   const split = Object.fromEntries(CATS.map((c) => [c.k, num(v[c.k])])), ot = num(v.ot), sum = sumCats(split);
-  const problems = d <= 0 ? [{ at: 'when', t: 'Check the start and finish times' }] : d > 24 ? [{ at: 'when', t: 'A shift must be under 24 hours' }] : startsLate(a) ? [{ at: 'when', t: LATE }] : splitProblems(d, split, ot), problem = problems.map((x) => x.t).join(' and ');
+  const wrongDay = a && dayProblem(a);
+  const problems = d <= 0 ? [{ at: 'when', t: 'Check the start and finish times' }] : d > 24 ? [{ at: 'when', t: 'A shift must be under 24 hours' }] : wrongDay ? [{ at: 'when', t: wrongDay }] : splitProblems(d, split, ot), problem = problems.map((x) => x.t).join(' and ');
   return { a, b, d, split, ot, sum, problem, problems };
 }
+// One person's own times go with the group's date. On a night shift, someone who starts after midnight starts on the next day.
+function ownShift(from, till) {
+  const g = groupHours(), day = parseLocal(g.start) || new Date(), gs = g.start.slice(11, 16), ge = g.end.slice(11, 16);
+  if (ge < gs && from < ge) day.setDate(day.getDate() + 1);
+  return shiftOn(day, from, till);
+}
+function alignOwn() { Object.values(bulk.own).forEach((v) => { if (v.start && v.end) [v.start, v.end] = ownShift(v.start.slice(11, 16), v.end.slice(11, 16)); }); }
 const personHours = (id) => hoursOf(bulk.own[id] || groupHours());
 // An entry already on this phone that covers part of the same time, so nobody is logged twice.
 function clashOf(id, h, logs, except) {
   return h.d > 0 ? logs.find((l) => l.empId === id && l.id !== except && new Date(l.start) < h.b && new Date(l.end) > h.a) : undefined;
 }
-const clashText = (l) => { const s = new Date(l.start); return 'Already logged ' + fmtDay(s) + ' ' + fmtT(s) + '–' + fmtT(new Date(l.end)) + ' on ' + l.project; };
-const tileHtml = (v, k, label) => '<label class="tile"><small>' + label + '</small><b></b><em></em><input data-f="' + k + '" value="' + esc(v[k]) + '" type="datetime-local" step="300"></label>';
+const clashText = (l) => { const s = new Date(l.start); return 'Already logged ' + fmtDate(s) + ' ' + fmtT(s) + '–' + fmtT(new Date(l.end)) + ' on ' + l.project; };
+const tileHtml = (v, k, label) => '<button type="button" class="tile"><small>' + label + '</small><b></b><em></em><input data-f="' + k + '" value="' + esc(v[k]) + '" type="hidden"></button>';
 function ownHtml(id) {
   const v = bulk.own[id];
   return '<div class="own" data-own="' + esc(id) + '"><div class="span">' + tileHtml(v, 'start', 'Start') + tileHtml(v, 'end', 'Finish') + '</div>' + hoursHtml(v) +
@@ -997,17 +1090,17 @@ function ownHtml(id) {
 // The project's crew, narrowed by the filter box. Ticked people always stay in view.
 function visibleCrew() {
   const q = $('bFilter').value.trim().toLowerCase();
-  return crewOf($('bProject').value).filter((e) => !q || bulk.picked.has(e.id) || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q));
+  return bulkCrew().filter((e) => !q || bulk.picked.has(e.id) || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q));
 }
 $('bFilter').oninput = () => { renderBulkList(); renderBulk(); };
 // Rebuilds the list. Only for ticking and opening rows: typing goes through renderBulk, which keeps the keyboard open.
 function renderBulkList() {
   const p = $('bProject').value;
   $('bTools').classList.toggle('hide', !p);
-  $('bFilter').classList.toggle('hide', crewOf(p).length <= 10);
-  $('bList').innerHTML = !p ? '' : visibleCrew().map((e) => {
+  $('bFilter').classList.toggle('hide', bulkCrew().length <= 10);
+  $('bList').innerHTML = !p ? '' : !visibleCrew().length ? emptyHtml('No one found', 'Tap the button below to add someone who is not on this project.') : visibleCrew().map((e) => {
     const on = bulk.picked.has(e.id), own = !!bulk.own[e.id];
-    return '<div class="pick' + (on ? ' on' : '') + '" data-row="' + esc(e.id) + '"><div class="pickrow"><label><input type="checkbox" data-pick="' + esc(e.id) + '"' + (on ? ' checked' : '') + '><span class="grow"><strong>' + esc(e.name) + '</strong><small>' + [e.id, e.level, e.role].filter(Boolean).map(esc).join(' · ') + '</small><small data-status></small></span></label>' +
+    return '<div class="pick' + (on ? ' on' : '') + '" data-row="' + esc(e.id) + '"><div class="pickrow"><label><input type="checkbox" data-pick="' + esc(e.id) + '"' + (on ? ' checked' : '') + '><span class="grow"><strong>' + esc(e.name) + '</strong><small>' + [e.id, e.level, e.role, bulk.extra.includes(e.id) && 'Added by you'].filter(Boolean).map(esc).join(' · ') + '</small><small data-status></small></span></label>' +
       (on ? '<button type="button" class="link" data-adjust="' + esc(e.id) + '" aria-label="' + (own ? 'Use the same hours for ' : 'Different hours for ') + esc(e.name) + '">' + (own ? 'Same hours' : 'Different hours?') + '</button>' : '') + '</div>' + (on && own ? ownHtml(e.id) : '') + '</div>';
   }).join('');
 }
@@ -1020,7 +1113,7 @@ function bulkProblems(logs) {
   else if (!$('bClient').value) need('project', 'Choose a client');
   if (!ids.length) need('who', 'Choose who worked');
   const g = hoursOf(groupHours());
-  if (g.problem && (!ids.length || ids.some((id) => !bulk.own[id]))) p.push(...g.problems);
+  if (g.problem && (!ids.length || ids.some((id) => !bulk.own[id]) || (g.a && dayProblem(g.a)))) p.push(...g.problems);
   ids.forEach((id) => {
     const h = personHours(id);
     if (bulk.own[id] && h.problem) need('check', emp(id).name + ': ' + h.problem);
@@ -1037,7 +1130,7 @@ function renderBulk() {
   pickRows('bProject', prjName); pickRows('bClient', cliName); $('bClientWrap').classList.toggle('hide', !$('bProject').value);
   showWhen('bStart', 'bEnd', 'bulkWhen'); showDraftNote('bulk');
   if ($('bProject').value) saveDraft('bulk'); else clearDraft('bulk');
-  $('bCount').textContent = $('bProject').value ? n + ' of ' + crewOf($('bProject').value).length : '';
+  $('bCount').textContent = $('bProject').value ? n + ' of ' + bulkCrew().length : '';
   $('bNone').disabled = !n;
   document.querySelectorAll('#bList [data-row]').forEach((row) => {
     const id = row.dataset.row, h = personHours(id), clash = timeAsked() && clashOf(id, h, logs), st = row.querySelector('[data-status]'), box = row.querySelector('[data-own]');
@@ -1054,7 +1147,7 @@ function renderBulk() {
   $('submitBulk').textContent = n ? 'Submit for ' + plural(n, 'person', 'people') : 'Submit hours';
   wizPaint('bulk', p);
 }
-$('bProject').onchange = () => { bulk = { picked: new Set(), own: {} }; openPick.bClient = false; fillBulkClients(); renderBulkList(); renderBulk(); };
+$('bProject').onchange = () => { bulk = noCrew(); openPick.bClient = false; fillBulkClients(); renderBulkList(); renderBulk(); };
 $('bClient').onchange = renderBulk;
 $('bAll').onclick = () => {
   const logs = liveLogs(); let skipped = 0;
@@ -1063,7 +1156,23 @@ $('bAll').onclick = () => {
   renderBulkList(); renderBulk();
 };
 $('bClash').onclick = (e) => { if (e.target.id !== 'leaveOut') return; clashing(liveLogs()).forEach((id) => bulk.picked.delete(id)); renderBulkList(); renderBulk(); };
-$('bNone').onclick = () => { bulk = { picked: new Set(), own: {} }; renderBulkList(); renderBulk(); };
+$('bNone').onclick = () => { bulk = { ...noCrew(), extra: bulk.extra }; renderBulkList(); renderBulk(); };
+// Someone who came in place of another worker: anyone in the company list who is not already shown.
+function showOthers() {
+  const q = $('addFind').value.trim().toLowerCase(), here = new Set(bulkCrew().map((e) => e.id)), MAX = 40;
+  const all = EMP.filter((e) => !here.has(e.id) && (!q || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q))).sort((a, b) => a.name.localeCompare(b.name));
+  $('addList').innerHTML = all.slice(0, MAX).map((e) => '<button type="button" data-add="' + esc(e.id) + '"><span class="grow"><strong>' + esc(e.name) + '</strong><small>' + esc(e.id) + ' · ' + esc(e.role) + '</small></span>' + levelTag(e) + '</button>').join('') + (all.length > MAX ? '<p class="hint">Type a name to see more people.</p>' : '') || emptyHtml('No one found', 'Check the spelling. If they are new, ask the office to add them to the list.');
+}
+$('bAdd').onclick = () => {
+  $('sheetBody').innerHTML = '<h2 id="sheetTitle" tabindex="-1" autofocus>Who else came?</h2><input type="text" id="addFind" class="search" placeholder="Type a name or ID" aria-label="Employee name or ID" autocomplete="off"><div class="results addlist" id="addList"></div><button type="button" class="btn ghost" data-close>Cancel</button>';
+  $('addFind').oninput = showOthers; showOthers(); $('sheet').showModal();
+};
+$('sheetBody').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-add]'); if (!b) return;
+  const id = b.dataset.add; bulk.extra.push(id); bulk.picked.add(id);
+  $('sheet').close(); renderBulkList(); renderBulk(); toast(emp(id).name + ' added.');
+  const row = document.querySelector('#bList [data-pick="' + CSS.escape(id) + '"]'); row.focus({ preventScroll: true }); row.scrollIntoView({ block: 'center' });
+});
 $('bList').addEventListener('change', (e) => {
   const id = e.target.dataset.pick; if (!id) return;
   if (e.target.checked) bulk.picked.add(id); else { bulk.picked.delete(id); delete bulk.own[id]; }
@@ -1086,7 +1195,7 @@ $('bulkForm').addEventListener('click', (e) => {
   const own = b.closest('[data-own]'), box = own || $('bHours');
   putRest(box.querySelector('[data-f="' + b.dataset.fill + '"]'), own ? personHours(own.dataset.own) : hoursOf(groupHours()));
 });
-['bStart', 'bEnd'].forEach((k) => $(k).oninput = renderBulk);
+['bStart', 'bEnd'].forEach((k) => $(k).oninput = () => { alignOwn(); if (Object.keys(bulk.own).length) renderBulkList(); renderBulk(); });
 $('bHours').addEventListener('input', renderBulk);
 $('bRemarks').oninput = () => { $('bRc').textContent = $('bRemarks').value.length + ' / 500 characters'; renderBulk(); };
 $('bulkForm').onsubmit = (e) => {
