@@ -23,7 +23,7 @@ const DEMO = { sup: {
 let SUP, EMP, PRJ, CLI;
 
 // ---------- storage ----------
-const K = { pw: 'al.passwords', logs: 'al.logs', upd: 'al.updates', sess: 'al.session', lists: 'al.lists', drafts: 'al.drafts', sent: 'al.sent', throttle: 'al.throttle', tip: 'al.tip', auth: 'al.authenticator' };
+const K = { pw: 'al.passwords', logs: 'al.logs', upd: 'al.updates', sess: 'al.session', lists: 'al.lists', drafts: 'al.drafts', sent: 'al.sent', throttle: 'al.throttle', tip: 'al.tip', look: 'al.look', auth: 'al.authenticator' };
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
 // Losing an entry gets the full error screen. Losing a draft only gets a message, because it is saved on every key press.
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { if (k === K.logs || k === K.upd) showFault('storage'); else toast('Could not save on this phone. Its storage is full or blocked.'); return false; } };
@@ -118,8 +118,8 @@ const emptyHtml = (title, text) => '<div class="empty">' + COIL + '<strong>' + t
 // What still needs fixing before a split can be submitted; empty when it is valid.
 function splitProblems(total, split, ot) {
   const p = [];
-  if (Math.abs(sumCats(split) - total) > 0.001) p.push('make the five categories add up to ' + fmtH(total));
-  if (ot > total + 0.001) p.push('keep OT within the total of ' + fmtH(total));
+  if (Math.abs(sumCats(split) - total) > 0.001) p.push({ at: 'work', t: Math.abs(sumCats(split)) < 0.001 ? 'Choose the kind of work' : 'The hours must add up to ' + fmtH(total) });
+  if (ot > total + 0.001) p.push({ at: 'ot', t: 'Overtime can\'t be more than ' + fmtH(total) });
   return p;
 }
 // ---------- state ----------
@@ -128,14 +128,14 @@ let mode = 'signin';
 let waiting = null; // { id, pw } between the password and the authenticator code at sign-in
 let sel = null; // selected employee id
 let upd = { shift: '' };
-let groupBy = 'emp';
+let groupBy = 'day';
 let quarter = ''; // quarter shown in Records, e.g. '2026-Q3'
 let month = ''; // month shown in Records, e.g. '2026-08'
 let editing = null; // id of the hour entry being corrected
 let updEditing = null; // id of the site report being corrected
 let opened = null; // id of the entry shown in full
-let au = null; // authenticator screen: { step, pw, keys, next }
-let day = null; // day shown on the first screen, e.g. '2026-08-03'; null means today
+let au = null; // authenticator setup: { flow, at, pw, keys, last }
+let passCode = null; // the authenticator code accepted while changing the password: { pw, typed, code }
 
 // seed sample entries on first run so lists aren't empty
 if (!localStorage.getItem(K.logs)) {
@@ -154,21 +154,21 @@ if (!localStorage.getItem(K.logs)) {
 const SK_MS = 300;
 const skRow = () => '<div class="entry" aria-hidden="true" style="padding:12px 0"><span class="sk" style="width:55%;height:18px"></span><span class="sk" style="width:75%"></span><span class="sk"></span></div>';
 const skRows = (n) => Array.from({ length: n }, skRow).join('');
-const SKELETONS = { home: { crew: () => skRows(3) }, update: { recentUpd: () => skRows(2) }, records: { recList: () => skRows(4) } };
-const RENDER = { home: () => renderHome(), log: () => renderLog(), bulk: () => renderBulk(), update: () => renderUpd(), records: () => renderRecords(), setup: () => renderSetup(), auth: () => startAuth() };
+const SKELETONS = { home: { crew: () => skRows(2) }, records: { recList: () => skRows(4) } };
+const RENDER = { home: () => renderHome(), log: () => renderLog(), bulk: () => renderBulk(), update: () => renderUpd(), records: () => renderRecords(), setup: () => renderSetup(), pass: () => renderPass(), auth: () => startAuth() };
 const TABS = ['home', 'records', 'setup'], ORDER = ['login', 'home', 'records', 'setup'];
 let loadToken = 0, screen = '';
 function go(name) {
   if (editing && name !== 'log') { resetLog(); restoreDraft('log'); } // leaving a correction drops it
   if (updEditing && name !== 'update') { resetUpd(); restoreDraft('upd'); }
   if (name !== 'auth') { au = null; $('authForm').innerHTML = ''; } // forget a half-finished authenticator setup, and the password typed for it
+  if (name !== 'pass') clearPass();
   $('toast').classList.add('hide');
   const token = ++loadToken, from = screen, sk = SKELETONS[name] || {}, scr = $('s-' + name);
   screen = name;
-  document.querySelectorAll('.screen').forEach((s) => { s.classList.toggle('on', s === scr); s.classList.remove('loading', 'from-left', 'swap'); s.removeAttribute('aria-busy'); });
-  // Forward slides in from the right, back from the left. Log hours and Bulk log swap in place.
-  if (['log', 'bulk'].includes(from) && ['log', 'bulk'].includes(name)) scr.classList.add('swap');
-  else if (ORDER.includes(name) && (!ORDER.includes(from) || ORDER.indexOf(name) < ORDER.indexOf(from))) scr.classList.add('from-left');
+  document.querySelectorAll('.screen').forEach((s) => { s.classList.toggle('on', s === scr); s.classList.remove('loading', 'from-left'); s.removeAttribute('aria-busy'); });
+  // Forward slides in from the right, back from the left.
+  if (ORDER.includes(name) && (!ORDER.includes(from) || ORDER.indexOf(name) < ORDER.indexOf(from))) scr.classList.add('from-left');
   document.body.dataset.screen = name;
   $('tabbar').classList.toggle('hide', !me || !TABS.includes(name));
   $('tabbar').querySelectorAll('[data-go]').forEach((b) => { if (b.dataset.go === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
@@ -177,6 +177,7 @@ function go(name) {
   if (!RENDER[name]) return;
   if (name === 'update' && !updTouched) prefillUpd();
   if (name === 'bulk' && !$('bProject').value) resetBulk(); // untouched form: start again from today's date
+  if (KIND[name]) wizOpen(KIND[name]);
   RENDER[name](); // everything is usable at once; only the lists wait
   if (!Object.keys(sk).length) return;
   scr.classList.add('loading'); scr.setAttribute('aria-busy', 'true');
@@ -187,20 +188,106 @@ function go(name) {
     scr.classList.remove('loading'); scr.removeAttribute('aria-busy');
   }, SK_MS);
 }
-// The phone's own back button or swipe returns to the first screen instead of closing the app.
+// The phone's own back button or swipe goes back one question, then to the first screen, instead of closing the app.
+// history.state.deep counts how many steps away from the first screen we are.
 let skipPop = false;
 const rootScreen = () => me ? 'home' : 'login';
+const depth = () => (history.state && history.state.deep) || 0;
+const deeper = () => history.pushState({ deep: depth() + 1 }, '');
 function trackBack(name) {
-  const deep = !!(history.state && history.state.deep);
-  if (name !== rootScreen()) { if (!deep) history.pushState({ deep: true }, ''); } else if (deep) { skipPop = true; history.back(); }
+  if (name !== rootScreen()) { if (!depth()) deeper(); } else if (depth()) { skipPop = true; history.go(-depth()); }
 }
-addEventListener('popstate', () => { if (skipPop) { skipPop = false; return; } if ($('sheet').open) $('sheet').close(); if (screen !== rootScreen()) go(rootScreen()); });
+addEventListener('popstate', () => {
+  if (skipPop) { skipPop = false; return; }
+  if ($('sheet').open) $('sheet').close();
+  const k = KIND[screen];
+  if (k && depth() && (WIZ[k].at > 0 || WIZ[k].ret)) wizBack(k); else if (screen === 'pass') go('setup'); else if (screen === 'auth') authBack(); else if (screen !== rootScreen()) go(rootScreen());
+});
+
+// ---------- one question at a time ----------
+// Each form is a list of steps. A section shows on the steps named in its data-in. tap: choosing an answer moves on by itself.
+// Problems carry the step they belong to, so Next waits for that step only and Submit waits for all of them.
+const KIND = { log: 'log', bulk: 'bulk', update: 'upd', pass: 'pass' };
+const WIZ = {
+  log: { form: 'logForm', screen: 'log', q: 'lQ', hint: 'submitHint', at: 0, problems: () => check().problems, resume: () => !!sel, steps: [
+    { id: 'who', q: 'Who worked?', tap: true }, { id: 'when', q: 'When did they work?' }, { id: 'work', q: 'What work?', tap: true, box: 'split' }, { id: 'ot', q: 'Any overtime?' },
+    { id: 'project', q: 'Which project?', tap: true, skip: () => !!sel && projectsOf(emp(sel)).length === 1 && !!$('client').value }, { id: 'check', q: 'Is this right?' }] },
+  bulk: { form: 'bulkForm', screen: 'bulk', q: 'bQ', hint: 'bulkHint', at: 0, problems: () => bulkProblems(liveLogs()), resume: () => !!$('bProject').value, steps: [
+    { id: 'project', q: 'Which project?', tap: true }, { id: 'when', q: 'When did they work?' }, { id: 'who', q: 'Who worked?' }, { id: 'work', q: 'What work?', tap: true, box: 'bHours' }, { id: 'ot', q: 'Any overtime?' }, { id: 'check', q: 'Is this right?' }] },
+  upd: { form: 'updForm', screen: 'update', q: 'uQ', hint: 'updHint', at: 0, problems: () => updProblems(), resume: () => !!draftNote.upd, steps: [
+    { id: 'day', q: 'Which shift?' }, { id: 'site', q: 'Which site?' }, { id: 'times', q: 'What times?' }, { id: 'crew', q: 'How many people?' }, { id: 'done', q: 'What was done today?' }] },
+  // check: runs before Next leaves the step, and stops there if it throws. To ask for more proof, add a step to this list.
+  pass: { form: 'passForm', screen: 'pass', q: 'pQ', hint: 'passHint', at: 0, exit: 'setup', problems: () => passProblems(), resume: () => false, steps: [
+    { id: 'old', q: 'What is your password now?', by: 'This keeps other people out.', check: () => confirmPw($('oldPw').value) }, { id: 'code', q: 'Type the 6 numbers', by: 'Open your authenticator app and find AnchorLog.', skip: () => !authOn(), check: () => checkPassCode() }, { id: 'new', q: 'Choose a new password', by: 'At least 10 letters or numbers.' }, { id: 'again', q: 'Type the new password again' }] }
+};
+const lastStep = (w) => w.steps.length - 1;
+// Where to carry on: the first step with something missing, or the last step.
+const firstOpen = (w) => { const p = w.problems(), i = w.steps.findIndex((x) => p.some((y) => y.at === x.id)); return i < 0 ? lastStep(w) : i; };
+function wizOpen(kind) { const w = WIZ[kind]; w.ret = false; w.at = editing && kind === 'log' ? lastStep(w) : w.resume() ? firstOpen(w) : 0; w.from = w.at; openNote(w); }
+function openNote(w) { const n = $(w.form).querySelector('[data-in=check] .note'); if (n) n.open = !!n.querySelector('textarea').value.trim(); }
+function wizGo(kind, to) {
+  const w = WIZ[kind], i = typeof to === 'number' ? to : w.steps.findIndex((x) => x.id === to), back = i < w.at, f = $(w.form);
+  if (!back) deeper();
+  w.at = i; if (i === lastStep(w)) { w.ret = false; openNote(w); }
+  RENDER[w.screen]();
+  f.classList.remove('fwd', 'bwd'); void f.offsetWidth; f.classList.add(back ? 'bwd' : 'fwd');
+  window.scrollTo(0, 0);
+}
+async function wizNext(kind) {
+  const w = WIZ[kind], here = w.steps[w.at].id;
+  if (w.problems().some((p) => p.at === here)) { shake($(w.hint)); buzz(30); return; }
+  if (w.steps[w.at].check) {
+    if (w.busy) return; w.busy = true;
+    try { await w.steps[w.at].check(); } catch (e) { w.fail(e); return; } finally { w.busy = false; }
+    if (screen !== w.screen || w.steps[w.at].id !== here) return;
+  }
+  if (w.ret) { w.ret = false; wizGo(kind, firstOpen(w)); return; }
+  let i = w.at + 1; while (i < lastStep(w) && w.steps[i].skip && w.steps[i].skip()) i++;
+  wizGo(kind, Math.min(i, lastStep(w)));
+}
+function wizBack(kind) {
+  const w = WIZ[kind];
+  if (w.ret) { w.ret = false; wizGo(kind, lastStep(w)); return; }
+  let i = w.at - 1; while (i > 0 && w.steps[i].skip && w.steps[i].skip()) i--;
+  if (i < 0) go(w.exit || 'home'); else wizGo(kind, i);
+}
+// After a tap that answers the question, wait a moment so the choice is seen, then move on.
+function answered(kind) {
+  const w = WIZ[kind], at = w.at;
+  if (!w.steps[at].tap && w.steps[at].id !== 'ot') return;
+  setTimeout(() => { if (screen === w.screen && w.at === at && !w.problems().some((p) => p.at === w.steps[at].id)) wizNext(kind); }, 260);
+}
+function wizPaint(kind, problems) {
+  const w = WIZ[kind], st = w.steps[w.at], f = $(w.form), last = w.at === lastStep(w), mine = problems.filter((p) => p.at === st.id), first = (last ? problems : mine)[0];
+  f.dataset.now = st.id;
+  f.querySelectorAll('[data-in]').forEach((x) => x.classList.toggle('hide', !x.dataset.in.split(' ').includes(st.id)));
+  if ($(w.q).textContent !== st.q) $(w.q).textContent = st.q;
+  $(w.q + 'Steps').innerHTML = w.steps.map((x, i) => '<i' + (i <= w.at ? ' class="on"' : '') + '></i>').join('');
+  const next = f.querySelector('.action [data-next]'), send = f.querySelector('.action [type=submit]'), hint = $(w.hint), wait = st.tap && mine.length && !(st.box && $(st.box).dataset.multi);
+  next.classList.toggle('hide', last); next.disabled = mine.length > 0; next.textContent = w.ret ? 'Done' : 'Next';
+  send.classList.toggle('hide', !last); send.disabled = problems.length > 0;
+  hint.textContent = first ? first.t : ''; hint.classList.toggle('hide', !first); hint.dataset.at = first ? first.at : '';
+  f.querySelector('.action').classList.toggle('hide', !!wait);
+  if (w.at !== w.from && $(kind + 'Draft')) $(kind + 'Draft').classList.add('hide');
+}
+// One line of the last screen: what was answered, and a tap to change it.
+const answerHtml = (kind, step, name, value, small) => '<button type="button" class="answer" data-kind="' + kind + '" data-jump="' + step + '"><span class="grow"><small>' + name + '</small><strong>' + esc(value) + '</strong>' + (small ? '<small>' + esc(small) + '</small>' : '') + '</span><em>Change</em></button>';
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-next],[data-back],[data-jump]');
+  if (b && b.dataset.next) wizNext(b.dataset.next);
+  else if (b && b.dataset.back) wizBack(b.dataset.back);
+  else if (b) { const w = WIZ[b.dataset.kind]; wizGo(b.dataset.kind, b.dataset.jump); w.ret = true; RENDER[w.screen](); }
+  // A greyed-out button lets the tap through to the bar, which then points at what is missing.
+  const bar = !b && e.target.closest('.action'); if (!bar || !e.target.matches('.next, .action')) return;
+  const n = bar.querySelector('.next'), kind = KIND[screen], w = WIZ[kind]; if (!n.dataset.at) return;
+  if (n.dataset.at !== w.steps[w.at].id) { wizGo(kind, n.dataset.at); w.ret = true; RENDER[w.screen](); } else { shake(n); buzz(30); }
+});
+// The Go key on the phone's keyboard moves on; only the button on the last step submits.
+['logForm', 'bulkForm', 'updForm'].forEach((id) => $(id).addEventListener('keydown', (e) => { if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return; e.preventDefault(); e.target.blur(); }));
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-go]'); if (!b) return;
   const to = b.dataset.go;
   if (b.dataset.reset) resetLog();
-  if (to === 'home' && b.closest('#tabbar')) day = null;
-  if (to === 'log' || to === 'bulk') useDay(to);
   go(to);
 });
 
@@ -303,7 +390,7 @@ async function codeLogin() {
 }
 $('codeBack').onclick = () => setMode('signin');
 function signedIn(id) {
-  me = id; day = null;
+  me = id;
   const keep = $('keep').checked;
   const sess = JSON.stringify({ id, exp: Date.now() + (keep ? 7 * 86400000 : 12 * 3600000) });
   try { (keep ? localStorage : sessionStorage).setItem(K.sess, sess); (keep ? sessionStorage : localStorage).removeItem(K.sess); } catch (err) {}
@@ -313,55 +400,22 @@ function signedIn(id) {
 }
 $('signOut').onclick = () => { try { localStorage.removeItem(K.sess); sessionStorage.removeItem(K.sess); } catch (e) {} editing = null; updEditing = null; me = null; setMode('signin'); go('login'); };
 
-// ---------- first screen: one day of the crew ----------
+// ---------- first screen ----------
 function todays(list) { return list.filter((x) => dayKey(new Date(x.at)) === todayKey()); }
-const shownDay = () => day || todayKey();
-const startDay = (l) => dayKey(new Date(l.start));
-const noon = (k) => new Date(k + 'T12:00');
-// A new form starts on the day being looked at. A form already in use is left alone.
-function useDay(kind) {
-  const [a, b] = kind === 'log' ? ['start', 'end'] : ['bStart', 'bEnd'];
-  if (editing || draftNote[kind] || (kind === 'log' ? sel : $('bProject').value)) return;
-  if (kind === 'bulk') resetBulk();
-  [a, b].forEach((k) => { $(k).value = shownDay() + 'T' + (k === a ? '07:00' : '17:00'); });
-}
-function renderWeek(mine) {
-  $('week').innerHTML = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(); d.setDate(d.getDate() - 6 + i);
-    const k = dayKey(d), h = categoryTotals(mine.filter((l) => startDay(l) === k)).total;
-    return '<button type="button" data-day="' + k + '" aria-pressed="' + (k === shownDay()) + '" aria-label="' + d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + ', ' + (h ? fmtH(h) : 'no hours') + '">' + d.toLocaleDateString('en-GB', { weekday: 'short' }) + '<b>' + d.getDate() + '</b><i>' + (h ? fmtH(h) : '–') + '</i></button>';
-  }).join('');
-}
-// Everyone's shift on one clock, so gaps and late finishes stand out.
-function boardHtml(logs, k) {
-  const zero = new Date(k + 'T00:00'), hour = (iso) => (new Date(iso) - zero) / 3600000;
-  let lo = Math.min(6, ...logs.map((l) => Math.floor(hour(l.start)))), hi = Math.max(18, ...logs.map((l) => Math.ceil(hour(l.end))));
-  const step = hi - lo > 14 ? 4 : 3; lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
-  const at = (h) => (h - lo) / (hi - lo) * 100, marks = []; for (let h = lo; h <= hi; h += step) marks.push(h);
-  return '<div class="axis" aria-hidden="true">' + marks.map((h) => '<span style="left:' + at(h) + '%">' + pad(((h % 24) + 24) % 24) + '</span>').join('') + '</div>' +
-    logs.map((l, i) => entryHtml(l, true, '<span class="track" style="--g:' + step / (hi - lo) * 100 + '%;--l:' + at(hour(l.start)) + '%;--w:' + (at(hour(l.end)) - at(hour(l.start))) + '%;--n:' + Math.min(i, 8) + '">' + ropeHtml(l) + '</span>')).join('');
-}
 function renderHome() {
-  const s = SUP[me], k = shownDay(), today = k === todayKey(), mine = myLogs(), logs = mine.filter((l) => startDay(l) === k).sort((a, b) => a.start.localeCompare(b.start));
-  $('hWho').textContent = s.name; $('hSub').textContent = me + ' · ' + s.site;
-  $('t-home').textContent = (today ? 'Today, ' : '') + noon(k).toLocaleDateString('en-GB', today ? { day: 'numeric', month: 'long' } : { weekday: 'long', day: 'numeric', month: 'long' });
-  renderWeek(mine);
-  const t = { v: 2, ...categoryTotals(logs) }, people = new Set(logs.map((l) => l.empId)).size;
-  $('dayTotal').textContent = logs.length ? plural(people, 'person', 'people') + ', ' + fmtH(t.total) : 'Nobody logged yet' + (today ? ' today' : '');
-  $('dayKeys').innerHTML = logs.length ? keyHtml(t) + (t.old ? '<span class="key"><i class="sw k-old"></i>Not categorised ' + fmtH(t.old) + '</span>' : '') : '';
+  const s = SUP[me], logs = myLogs().filter((l) => todays([l]).length || dayKey(new Date(l.start)) === todayKey()).sort((a, b) => b.at.localeCompare(a.at));
+  $('hWho').textContent = s.name; $('hSub').textContent = s.site;
+  $('t-home').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('dayTotal').innerHTML = logs.length ? 'Done today <span>' + plural(new Set(logs.map((l) => l.empId)).size, 'person', 'people') + '</span>' : 'Nobody logged yet today';
   renderRepeat();
-  const offer = !$('repeat').classList.contains('hide');
-  $('crew').after($('hSend')); $(logs.length ? 'hSend' : 'dayTotal').after($('repeat')); // the crew offer drops below once someone is logged
-  $('crew').innerHTML = logs.length ? boardHtml(logs, k) : offer ? '' : emptyHtml('Start with the crew', 'Tap Log hours for one person, or Bulk log for the whole crew.');
-  const ups = load(K.upd, []).filter((u) => u.by === me && u.date === k);
-  $('hUpd').textContent = ups.length ? 'Saved ' + fmtT(new Date(ups[ups.length - 1].at)) : 'Not done yet';
-  $('hFoot').textContent = 'Everything is saved under your name.';
+  $('crew').innerHTML = logs.map((l) => entryHtml(l, true)).join('');
+  const up = load(K.upd, []).filter((u) => u.by === me && u.date === todayKey()).pop();
+  $('hUpd').textContent = up ? 'Done today' : 'Not done today';
   const n = unsent().length;
-  $('hSend').innerHTML = '<span>' + plural(n, 'record') + ' not sent to the office yet</span>' + ARROW; $('hSend').classList.toggle('hide', !n);
+  $('hSend').innerHTML = '<span>Send ' + plural(n, 'record') + ' to the office</span>' + ARROW; $('hSend').classList.toggle('hide', !n);
   installTip();
 }
 const ARROW = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
-$('week').onclick = (e) => { const b = e.target.closest('[data-day]'); if (!b) return; day = b.dataset.day === todayKey() ? null : b.dataset.day; opened = null; renderHome(); $('week').querySelector('[aria-pressed=true]').focus({ preventScroll: true }); };
 function showSignal(changed) {
   $('offline').classList.toggle('hide', navigator.onLine !== false);
   if (changed && navigator.onLine) toast('Back online.');
@@ -372,8 +426,8 @@ function installTip() {
   const el = $('installTip');
   if (standalone || load(K.tip, false)) { el.classList.add('hide'); return; }
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  el.innerHTML = '<div class="grow">' + (ios ? 'Put AnchorLog on your home screen: tap Share in Safari, then "Add to Home Screen".'
-    : 'Install AnchorLog: open the browser menu (⋮) and tap "Install app" or "Add to Home screen".' + (deferred ? '<button class="btn small" id="doInstall">Install now</button>' : '')) + '</div><button type="button" class="link" id="hideTip">Hide</button>';
+  el.innerHTML = '<div class="grow">' + (ios ? 'Keep this app on your phone: tap Share, then "Add to Home Screen".'
+    : 'Keep this app on your phone: open the menu (⋮) and tap "Install app".' + (deferred ? '<button class="btn small" id="doInstall">Install now</button>' : '')) + '</div><button type="button" class="link" id="hideTip">Hide</button>';
   el.classList.remove('hide');
   $('hideTip').onclick = () => { save(K.tip, true); el.classList.add('hide'); };
   const b = $('doInstall'); if (b) b.onclick = async () => { deferred.prompt(); await deferred.userChoice; deferred = null; installTip(); };
@@ -387,50 +441,28 @@ function resetLog() {
   const s = new Date(); s.setHours(7, 0, 0, 0); const en = new Date(s); en.setHours(17, 0);
   $('start').value = localInput(s); $('end').value = localInput(en);
   [...CATS.map((c) => c.k), 'ot', 'remarks'].forEach((k) => $(k).value = '');
-  $('slider').value = 10; $('rc').textContent = '0 / 500 characters'; $('project').value = '';
+  delete $('split').dataset.multi; $('rc').textContent = '0 / 500 characters'; $('project').value = '';
   $('logErr').classList.add('hide');
   fillProjects();
 }
 function duration() { const a = parseLocal($('start').value), b = parseLocal($('end').value); return a && b ? (b - a) / 3600000 : 0; }
 const levelTag = (e) => '<span class="lv">' + esc({ Manager: 'Mgr', Other: 'Oth' }[e.level] || e.level || '–') + '</span>';
+// Everyone in the list, with the people logged most recently first, so most of the time nobody has to type.
 function renderSearch() {
-  const q = $('q').value.trim().toLowerCase();
-  const m = q ? EMP.filter((e) => e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q)).slice(0, 5) : [];
-  $('results').innerHTML = m.map((e) => '<button type="button" role="option" data-emp="' + esc(e.id) + '">' + levelTag(e) + '<span><strong>' + esc(e.name) + '</strong><small>' + esc(e.id) + ' · ' + esc(e.role) + '</small></span></button>').join('');
-  $('results').classList.toggle('hide', !m.length);
-  $('noMatch').classList.toggle('hide', !q || m.length > 0);
+  const q = $('q').value.trim().toLowerCase(), MAX = 40;
+  const recent = [...new Set(myLogs().sort((a, b) => b.at.localeCompare(a.at)).map((l) => l.empId))], rank = (e) => { const i = recent.indexOf(e.id); return i < 0 ? 1e6 : i; };
+  const all = EMP.filter((e) => !q || e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q)).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  put($('results'), all.slice(0, MAX).map((e) => '<button type="button" data-emp="' + esc(e.id) + '" aria-pressed="' + (e.id === sel) + '"><span class="grow"><strong>' + esc(e.name) + '</strong><small>' + esc(e.id) + ' · ' + esc(e.role) + '</small></span>' + levelTag(e) + '</button>').join('') +
+    (all.length > MAX ? '<p class="hint">Type a name to see more people.</p>' : '') || emptyHtml('No one found', 'Check the spelling, or type the ID number.'));
 }
-// People this supervisor logged most recently, one tap away.
-function renderRecent() {
-  const ids = [...new Set(myLogs().sort((a, b) => b.at.localeCompare(a.at)).map((l) => l.empId))].filter(emp).slice(0, 4);
-  $('recentEmp').innerHTML = ids.length && !$('q').value.trim() ? '<span class="hint">Logged recently</span>' + ids.map((id) => '<button type="button" data-emp="' + esc(id) + '">' + levelTag(emp(id)) + '<span><strong>' + esc(emp(id).name) + '</strong><small>' + esc(id) + ' · ' + esc(emp(id).role) + '</small></span></button>').join('') : '';
-}
-$('recentEmp').onclick = (e) => { const b = e.target.closest('[data-emp]'); if (b) pickEmp(b.dataset.emp); };
-let searchT;
-$('q').oninput = () => {
-  clearTimeout(searchT); renderRecent();
-  if (!$('q').value.trim()) { renderSearch(); return; }
-  $('noMatch').classList.add('hide');
-  $('results').innerHTML = Array.from({ length: 3 }, () => '<div aria-hidden="true" style="padding:10px 0"><span class="sk" style="width:50%;height:18px"></span><span class="sk" style="width:70%"></span></div>').join('');
-  $('results').classList.remove('hide');
-  searchT = setTimeout(renderSearch, 250);
-};
-$('results').onclick = (e) => { const b = e.target.closest('[data-emp]'); if (b) pickEmp(b.dataset.emp); };
+$('q').oninput = renderSearch;
+$('results').onclick = (e) => { const b = e.target.closest('[data-emp]'); if (b) { pickEmp(b.dataset.emp); answered('log'); } };
 function pickEmp(id) {
   sel = id; const e = emp(id);
-  $('q').value = e.name; $('results').classList.add('hide');
+  $('q').value = '';
   fillProjects();
   if (projectsOf(e).length === 1) { $('project').value = projectsOf(e)[0]; fillClients(); }
   renderLog();
-}
-function renderEmp() {
-  const e = sel && emp(sel);
-  $('empSearch').classList.toggle('hide', !!e);
-  $('empCard').classList.toggle('hide', !e);
-  if (!e) return;
-  $('empCard').innerHTML = '<div class="person">' + levelTag(e) + '<div class="grow"><h3>' + esc(e.name) + '</h3><span class="hint">' + esc(e.id) + '</span></div><button type="button" class="link" id="chgEmp">Change</button></div>' +
-    '<p class="facts">' + [e.role, e.dept, e.shift, e.pay].filter(Boolean).map(esc).join(' · ') + '</p>';
-  $('chgEmp').onclick = () => { sel = null; $('q').value = ''; fillProjects(); renderLog(); $('q').focus(); };
 }
 function fillProjects() {
   const e = sel && emp(sel);
@@ -466,11 +498,11 @@ document.addEventListener('click', (e) => {
   if (!same) s.value = b.dataset.v;
   if (!same) s.dispatchEvent(new Event('change', { bubbles: true })); else if (id[0] === 'b') renderBulk(); else renderLog();
   const again = $(id + 'Box').querySelector('[aria-pressed=true]'); if (again) again.focus({ preventScroll: true });
+  if (!same) answered(id[0] === 'b' ? 'bulk' : 'log');
 });
 $('project').onchange = () => { fillClients(); renderLog(); };
 $('client').onchange = renderLog;
-['start', 'end'].forEach((k) => $(k).oninput = () => { const d = duration(); if (d > 0) $('slider').value = Math.min(16, Math.max(0.5, Math.round(d * 2) / 2)); renderLog(); });
-$('slider').oninput = () => { const a = parseLocal($('start').value); if (!a) return; $('end').value = localInput(new Date(a.getTime() + $('slider').value * 3600000)); renderLog(); };
+['start', 'end'].forEach((k) => $(k).oninput = renderLog);
 $('split').oninput = renderLog;
 $('remarks').oninput = () => { $('rc').textContent = $('remarks').value.length + ' / 500 characters'; renderLog(); };
 function check() {
@@ -478,59 +510,68 @@ function check() {
   CATS.forEach((c) => { split[c.k] = num($(c.k).value); });
   const sum = sumCats(split);
   const problems = [], need = (at, t) => problems.push({ at, t });
-  if (!sel) need('#sPerson', 'choose an employee');
-  if (d <= 0) need('#sTime', 'fix the working time');
-  else if (d > 24) need('#sTime', 'keep the shift under 24 hours');
-  else splitProblems(d, split, ot).forEach((t) => need('#sSplit', t));
+  if (!sel) need('who', 'Choose a person');
+  if (d <= 0) need('when', 'Check the start and finish times');
+  else if (d > 24) need('when', 'A shift must be under 24 hours');
+  else problems.push(...splitProblems(d, split, ot));
   const a = parseLocal($('start').value), b = parseLocal($('end').value);
-  if (d > 0 && startsLate(a)) need('#sTime', LATE);
+  if (d > 0 && startsLate(a)) need('when', LATE);
   const clash = sel && clashOf(sel, { a, b, d }, liveLogs(), editing);
-  if (clash) need('#sTime', 'change the time (already logged)');
-  if (!$('project').value) need('#sProject', 'pick a project');
-  if (!$('client').value) need('#sProject', 'pick a client');
+  if (clash) need('when', 'This time is already logged');
+  if (!$('project').value) need('project', 'Choose a project');
+  if (!$('client').value) need('project', 'Choose a client');
   return { d, split, ot, sum, problems, clash };
 }
-const LATE = 'choose a start time that is not after today';
+const LATE = 'The start can\'t be after today';
 const startsLate = (a) => dayKey(a) > todayKey();
-// The line above the submit button: the next thing to do, and a tap goes there.
-function showNext(id, problems, ready) {
-  const b = $(id), p = problems[0];
-  b.textContent = p ? 'Next: ' + p.t : ready; b.dataset.at = p ? p.at : ''; b.disabled = !p;
-}
-const listText = (problems) => problems.map((p) => p.t).join(', ');
-function jump(b) {
-  const el = b.dataset.at && document.querySelector(b.dataset.at); if (!el) return;
-  const box = el.closest('.sec') || el;
-  el.scrollIntoView({ block: el === box ? 'start' : 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash');
-}
-// A greyed-out submit button lets the tap through to here, so tapping it explains what is missing.
-document.addEventListener('click', (e) => {
-  const bar = e.target.closest('.action'); if (!bar || !e.target.matches('.next, .action')) return;
-  const n = bar.querySelector('.next'); if (n.disabled) return;
-  if (e.target === bar) { shake(n); buzz(30); }
-  jump(n);
-});
+const listText = (problems) => problems.map((p) => p.t).join('. ') + '.';
 function putRest(input, c) { input.value = round2(num(input.value) + c.d - c.sum); input.dispatchEvent(new Event('input', { bubbles: true })); }
 // Updates the rope, the running total and the "put the rest here" labels of one set of hours.
 function showBreakdown(box, c) {
   const d = Math.max(c.d, 0), left = round2(d - c.sum), good = c.d > 0 && Math.abs(c.sum - c.d) < 0.001, el = box.querySelector('[data-bd]'), can = c.d > 0 && c.d <= 24 && left > 0;
   if (good && el.classList.contains('bad')) buzz(15);
   el.className = 'sum ' + (good ? 'good' : c.sum > d ? 'bad' : c.sum ? 'bad' : '');
-  el.textContent = good ? 'All ' + fmtH(c.sum) + ' accounted for' : c.sum > d ? 'Too many hours: ' + fmtH(c.sum) + ' of ' + fmtH(d) + ', take off ' + fmtH(-left) : c.sum ? 'Missing hours: ' + fmtH(c.sum) + ' of ' + fmtH(d) + ', ' + fmtH(left) + ' to go' : 'Share out ' + fmtH(d) + '. Tap a kind of work to put it all there.';
+  el.textContent = good ? '✓ ' + fmtH(c.sum) + ' of ' + fmtH(d) : c.sum > d ? 'Too many hours: take off ' + fmtH(-left) : c.sum ? 'Missing hours: ' + fmtH(left) + ' more' : 'Share ' + fmtH(d) + ' between the kinds of work.';
   const set = (i, h) => { i.style.setProperty('--h', h); i.classList.toggle('z', !(h > 0)); };
   CATS.forEach((x) => set(box.querySelector('.rope .k-' + x.k), c.split[x.k])); set(box.querySelector('.rope .k-rest'), Math.max(left, 0));
-  box.querySelector('.ropewrap u').style.width = d ? Math.min(100, c.ot / Math.max(d, c.sum) * 100) + '%' : 0;
+  box.classList.toggle('multi', !!box.dataset.multi); box.classList.toggle('hasot', c.ot > 0);
+  box.querySelectorAll('[data-one]').forEach((b) => b.setAttribute('aria-pressed', c.split[b.dataset.one] > 0));
+  box.querySelectorAll('[data-ot]').forEach((b) => b.setAttribute('aria-pressed', (b.dataset.ot === '1') === c.ot > 0));
   box.querySelectorAll('[data-fill]').forEach((b) => { b.disabled = !can; b.querySelector('small').textContent = can ? '+ ' + fmtH(left) : ''; });
   box.querySelector('[data-oterr]').classList.toggle('hide', !(c.d > 0 && c.ot > c.d + 0.001));
 }
 const stepperHtml = (v, k, label, id) => '<span class="stepper"><button type="button" data-step="-1" aria-label="Less ' + label + '">−</button><input data-f="' + k + '"' + (id ? ' id="' + k + '"' : '') + ' value="' + esc(v[k]) + '" type="number" inputmode="decimal" min="0" step="0.5" placeholder="0" aria-label="' + label + ' hours"><button type="button" data-step="1" aria-label="More ' + label + '">+</button></span>';
-// The five IRATA categories, their running total and OT. Used for one person, for a group and for each adjusted person.
+// A small picture for each kind of work: a wall and rope, or tools, on land or over water.
+const LAND = '<path d="M2 29h28"/>', SEA = '<path d="M2 28q3.500-3 7 0t7 0 7 0 7 0"/>';
+const ROPER = '<path d="M7 2v21M19 2v7M19 16v5l-6 3M19 21l5 4M19 17l-8-1"/><circle cx="19" cy="12" r="3"/>', WORKER = '<circle cx="16" cy="6" r="3.300"/><path d="M16 10v8l-4 7M16 18l4 7M8 15l8-3 8 3"/>';
+const pic = (d) => '<svg class="pic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+const WORK_PIC = { onRope: ROPER + LAND, onOther: WORKER + LAND, offRope: ROPER + SEA, offOther: WORKER + SEA, training: '<path d="M16 6L2 13l14 7 14-7zM8 16.500V23c4 4 12 4 16 0v-6.500M30 13v8"/>' };
+// The five IRATA kinds of work, then overtime. Most shifts are one kind, so one tap gives it all the hours;
+// "More than one kind" opens the split. Used for one person, for a group and for each person with different hours.
 function hoursHtml(v, ids) {
-  return '<div class="ropewrap" aria-hidden="true"><div class="rope big">' + CATS.map((c) => '<i class="z k-' + c.k + '" style="--h:0"></i>').join('') + '<i class="k-rest" style="--h:1"></i></div><u style="width:0;margin-top:-5px;margin-bottom:8px"></u></div><p class="sum" data-bd' + (ids ? ' id="bd"' : '') + ' role="status"></p>' +
-    CATS.map((c) => '<div class="split"><button type="button" class="put" data-fill="' + c.k + '"><i class="sw k-' + c.k + '"></i><span>' + c.label + '<small></small></span></button>' + stepperHtml(v, c.k, c.label, ids) + '</div>').join('') +
-    '<div class="split ot"><span class="put"><i class="sw otsw"></i><span>Overtime<small>Part of the total</small></span></span>' + stepperHtml(v, 'ot', 'Overtime', ids) + '</div><div class="err hide" data-oterr' + (ids ? ' id="otErr"' : '') + '>Overtime can\'t be more than the total time.</div>';
+  return '<div data-part="work"><div class="choices">' + CATS.map((c) => '<button type="button" class="choice" data-one="' + c.k + '"><span class="picbox k-' + c.k + '">' + pic(WORK_PIC[c.k]) + '</span><span>' + c.label + '</span></button>').join('') + '</div><button type="button" class="btn ghost ask-many" data-many>More than one kind of work</button>' +
+    '<div class="many"><div class="ropewrap" aria-hidden="true"><div class="rope big">' + CATS.map((c) => '<i class="z k-' + c.k + '" style="--h:0"></i>').join('') + '<i class="k-rest" style="--h:1"></i></div></div><p class="sum" data-bd' + (ids ? ' id="bd"' : '') + ' role="status"></p>' +
+    CATS.map((c) => '<div class="split"><button type="button" class="put" data-fill="' + c.k + '"><span class="picbox k-' + c.k + '">' + pic(WORK_PIC[c.k]) + '</span><span>' + c.label + '<small></small></span></button>' + stepperHtml(v, c.k, c.label, ids) + '</div>').join('') + '<button type="button" class="link" data-single>Only one kind of work</button></div></div>' +
+    '<div data-part="ot"><p class="otask">Overtime?</p><div class="seg big" role="group" aria-label="Overtime"><button type="button" data-ot="0">No</button><button type="button" data-ot="1">Yes</button></div><div class="othours"><div class="split"><span class="put"><span>Overtime hours<small>Already counted in the total</small></span></span>' + stepperHtml(v, 'ot', 'Overtime', ids) + '</div></div><div class="err hide" data-oterr' + (ids ? ' id="otErr"' : '') + '>Overtime can\'t be more than the total time.</div></div>';
 }
+// When one kind of work is chosen it always gets the whole shift, also after the times change. Returns true if it changed a box.
+function settle(box, c) {
+  const picks = CATS.filter((x) => c.split[x.k] > 0);
+  if (picks.length > 1) box.dataset.multi = '1';
+  if (box.dataset.multi || picks.length !== 1 || !(c.d > 0 && c.d <= 24) || Math.abs(c.sum - c.d) < 0.001) return false;
+  box.querySelector('[data-f="' + picks[0].k + '"]').value = round2(c.d); return true;
+}
+const hoursIn = (box) => box.dataset.own ? personHours(box.dataset.own) : box.id === 'bHours' ? hoursOf(groupHours()) : check();
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-one],[data-many],[data-single],[data-ot]'); if (!b) return;
+  const box = b.closest('[data-own], #split, #bHours'), kind = box.id === 'split' ? 'log' : 'bulk', d = b.dataset;
+  const set = (k, v) => { const i = box.querySelector('[data-f="' + k + '"]'); if (i.value === String(v)) return; i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
+  if (d.one) { CATS.forEach((c) => { if (c.k !== d.one) set(c.k, ''); }); const h = hoursIn(box).d; set(d.one, h > 0 ? round2(h) : ''); }
+  else if (d.ot) set('ot', d.ot === '1' ? num(box.querySelector('[data-f=ot]').value) || 1 : '');
+  else if ('many' in d) { box.dataset.multi = '1'; RENDER[screen](); return; }
+  else { delete box.dataset.multi; CATS.forEach((c) => set(c.k, '')); RENDER[screen](); return; }
+  if (!box.dataset.own && (d.one || d.ot === '0')) answered(kind);
+});
 $('split').innerHTML = hoursHtml(Object.fromEntries([...CATS.map((c) => c.k), 'ot'].map((k) => [k, ''])), true);
 // The big times and dates are text; the phone's own date and time picker sits invisibly on top.
 function paintTiles() {
@@ -551,26 +592,27 @@ document.addEventListener('click', (e) => {
   }
   i.value = round2(Math.max(0, num(i.value) + add)) || ''; i.dispatchEvent(new Event('input', { bubbles: true }));
 });
-const paintSlider = (id) => { const s = $(id); s.style.setProperty('--p', (s.value - 0.5) / 15.5 * 100 + '%'); };
+const spanText = (a, b) => fmtDay(a) + ', ' + fmtT(a) + ' to ' + (dayKey(a) === dayKey(b) ? '' : fmtDay(b) + ' ') + fmtT(b);
+const workText = (split) => CATS.filter((c) => split[c.k] > 0).map((c) => c.label + ' ' + fmtH(split[c.k])).join(', ') || 'Not chosen';
 function renderLog() {
-  $('lBy').textContent = 'Saved under ' + supLabel(me);
-  renderEmp();
-  const c = check();
+  renderSearch();
+  let c = check(); if (settle($('split'), c)) c = check();
+  const e = sel && emp(sel), a = parseLocal($('start').value), b = parseLocal($('end').value);
+  $('lBy').textContent = e && WIZ.log.steps[WIZ.log.at].id !== 'who' ? [e.name, e.level, e.role].filter(Boolean).join(' · ') : '';
   $('timeErr').classList.toggle('hide', c.d > 0);
   $('durLabel').textContent = c.d > 0 ? fmtH(c.d) : '–';
-  showBreakdown($('split'), c); paintTiles(); paintSlider('slider');
-  $('clash').innerHTML = c.clash ? esc(clashText(c.clash)) + '. Change the time, or correct that entry instead.' + (c.clash.by === me ? '<br><button type="button" class="link" data-see="' + esc(c.clash.id) + '">Open that entry</button>' : '') : '';
+  showBreakdown($('split'), c); paintTiles();
+  $('clash').innerHTML = c.clash ? esc(clashText(c.clash)) + '. Choose another time.' + (c.clash.by === me ? '<br><button type="button" class="link" data-see="' + esc(c.clash.id) + '">See that entry</button>' : '') : '';
   $('clash').classList.toggle('hide', !c.clash);
   pickRows('project', prjName); pickRows('client', cliName);
   $('clientWrap').classList.toggle('hide', !$('project').value);
-  $('t-log').textContent = editing ? 'Correct entry' : 'Log hours';
-  $('cancelEdit').classList.toggle('hide', !editing); $('lSwitch').classList.toggle('hide', !!editing);
-  $('submitLog').textContent = editing ? 'Save correction' : 'Submit hours';
+  $('lCheck').innerHTML = '<p class="sumup"><strong>' + (c.d > 0 ? fmtH(c.d) : '–') + '</strong></p>' + ropeHtml({ v: 2, ...c.split, ot: c.ot }) + answerHtml('log', 'who', 'Person', e ? e.name : 'Not chosen') + answerHtml('log', 'when', 'Time', a && b ? spanText(a, b) : 'Not set') + answerHtml('log', 'work', 'Work', workText(c.split)) + answerHtml('log', 'ot', 'Overtime', c.ot ? fmtH(c.ot) : 'No') +
+    answerHtml('log', 'project', 'Project', prjName($('project').value) || $('project').value || 'Not chosen', $('client').value && 'Client: ' + (cliName($('client').value) || $('client').value));
+  $('t-log').textContent = editing ? 'Change entry' : 'Log hours';
+  $('submitLog').textContent = editing ? 'Save change' : 'Submit hours';
   showWhen('start', 'end', 'logWhen'); showDraftNote('log');
-  renderRecent();
   if (!editing && (sel || c.sum > 0 || $('remarks').value.trim())) saveDraft('log');
-  $('submitLog').disabled = c.problems.length > 0;
-  showNext('submitHint', c.problems, 'Ready. This will be saved under your name.');
+  wizPaint('log', c.problems);
 }
 $('split').onclick = (e) => { const b = e.target.closest('[data-fill]'); if (b) putRest($(b.dataset.fill), check()); };
 const CHEV = '<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>';
@@ -581,7 +623,7 @@ function entryHtml(l, actions, bar, byDate) {
     '<div class="more"><div class="keys">' + (l.v === 2 ? keyHtml(l) : esc(breakdownText(l))) + '</div>' +
     '<span class="meta">' + esc(l.empId) + ' · ' + esc(both(l.project, prjName(l.project))) + ' · ' + esc(both(l.client, cliName(l.client))) + '</span>' + (l.remarks ? '<q>' + esc(l.remarks) + '</q>' : '') +
     '<span class="meta">Logged by ' + esc(SUP[l.by] ? supLabel(l.by) : l.by) + (l.sample ? ' · sample' : '') + (l.changed && !l.void ? '<br>Corrected ' + stamp(l.changed) : '') + (l.void ? '<br>Removed ' + stamp(l.void.at) + (l.void.why ? ': ' + esc(l.void.why) : '') : '') + '</span>' +
-    (actions !== true ? '' : '<div class="acts">' + (l.void ? '<button type="button" class="btn ghost small" data-act="restore" data-id="' + id + '">Put back</button>' : '<button type="button" class="btn ghost small" data-act="edit" data-id="' + id + '" aria-label="Correct entry for ' + esc(e.name) + '">Correct</button><button type="button" class="btn ghost small danger" data-act="remove" data-id="' + id + '" aria-label="Remove entry for ' + esc(e.name) + '">Remove</button>') + '</div>') + '</div></details>';
+    (actions !== true ? '' : '<div class="acts">' + (l.void ? '<button type="button" class="btn ghost small" data-act="restore" data-id="' + id + '">Put back</button>' : '<button type="button" class="btn ghost small" data-act="edit" data-id="' + id + '" aria-label="Change entry for ' + esc(e.name) + '">Change</button><button type="button" class="btn ghost small danger" data-act="remove" data-id="' + id + '" aria-label="Remove entry for ' + esc(e.name) + '">Remove</button>') + '</div>') + '</div></details>';
 }
 // Remembers which entry is open, and keeps one open at a time.
 document.addEventListener('toggle', (e) => {
@@ -597,7 +639,7 @@ document.addEventListener('click', (e) => { const b = e.target.closest('[data-se
 $('logForm').onsubmit = (e) => {
   e.preventDefault();
   const c = check();
-  if (c.problems.length) { $('logErr').textContent = 'Please ' + listText(c.problems) + '.'; $('logErr').classList.remove('hide'); return; }
+  if (c.problems.length) { $('logErr').textContent = listText(c.problems); $('logErr').classList.remove('hide'); return; }
   const old = editing && allLogs().find((l) => l.id === editing && l.by === me);
   let entry = { v: 2, id: newId('L'), empId: sel, project: $('project').value, client: $('client').value, by: me, start: parseLocal($('start').value).toISOString(), end: parseLocal($('end').value).toISOString(), ...c.split, ot: c.ot, remarks: $('remarks').value.trim().slice(0, 500), at: new Date().toISOString() };
   if (old) entry = { ...entry, id: old.id, at: old.at, changed: entry.at, was: pastOf(old) };
@@ -609,14 +651,11 @@ $('logForm').onsubmit = (e) => {
   if (entry.remarks) rows.push(['Remarks', entry.remarks]);
   rows.push(['Logged by', supLabel(me)]);
   $('logOkList').innerHTML = rows.map(([k, v]) => '<div><span>' + esc(k) + '</span><span>' + esc(v) + '</span></div>').join('');
-  showDayOf(entry); buzz(30);
+  buzz(30);
   if (!old) clearDraft('log');
   resetLog(); if (old) restoreDraft('log');
   go('logok');
 };
-
-// After saving, the first screen opens on the day that was logged, when the week strip shows it.
-function showDayOf(l) { const k = startDay(l), from = new Date(); from.setDate(from.getDate() - 6); day = k !== todayKey() && k >= dayKey(from) && k < todayKey() ? k : null; }
 
 // ---------- correcting and removing entries ----------
 const stamp = (iso) => { const d = new Date(iso); return fmtDay(d) + ' ' + fmtT(d); };
@@ -628,14 +667,12 @@ function editEntry(id) {
   resetLog(); editing = id;
   pickEmp(l.empId);
   $('start').value = localInput(new Date(l.start)); $('end').value = localInput(new Date(l.end));
-  $('slider').value = Math.min(16, Math.max(0.5, duration()));
   CATS.forEach((c) => { $(c.k).value = l.v === 2 && l[c.k] ? l[c.k] : ''; });
   $('ot').value = l.ot || ''; $('remarks').value = l.remarks || ''; $('rc').textContent = $('remarks').value.length + ' / 500 characters';
   $('project').value = projectsOf(emp(l.empId)).includes(l.project) ? l.project : ''; fillClients();
   if ($('project').value && PRJ[l.project].clients.includes(l.client)) $('client').value = l.client;
   go('log');
 }
-$('cancelEdit').onclick = () => go('records');
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const id = b.dataset.id, now = new Date().toISOString();
@@ -672,15 +709,16 @@ $('sheet').addEventListener('click', (e) => {
 
 // ---------- shift shortcuts ----------
 // Chips above the start and end boxes. The dates move together, so a night shift still ends the next day.
-const WHEN = [[['today', 'Today'], ['yest', 'Yesterday']], [['day', 'Day<small>07:00–17:00</small>'], ['night', 'Night<small>19:00–05:00</small>']]];
+const SUN = '<svg class="pic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="16" cy="16" r="6"/><path d="M16 3v3M16 26v3M3 16h3M26 16h3M7 7l2 2M23 23l2 2M7 25l2-2M23 9l2-2"/></svg>', MOON = '<svg class="pic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M25 19.500A10.500 10.500 0 0 1 12.500 7a10.500 10.500 0 1 0 12.500 12.500z"/></svg>';
+const WHEN = [[['today', 'Today'], ['yest', 'Yesterday']], [['day', SUN + 'Day<small>07:00–17:00</small>'], ['night', MOON + 'Night<small>19:00–05:00</small>']]];
 const clockOf = (l) => fmtT(new Date(l.start)) + '–' + fmtT(new Date(l.end));
 function lastShift() { return myLogs().sort((a, b) => b.at.localeCompare(a.at))[0]; }
 function showWhen(sId, eId, boxId) {
   const a = parseLocal($(sId).value), b = parseLocal($(eId).value), last = lastShift(), y = new Date(); y.setDate(y.getDate() - 1);
   const now = a && b ? fmtT(a) + '–' + fmtT(b) : '';
   const on = { today: a && dayKey(a) === todayKey(), yest: a && dayKey(a) === dayKey(y), day: now === '07:00–17:00', night: now === '19:00–05:00', last: last && now === clockOf(last) };
-  const shifts = [...WHEN[1]]; if (last && !['07:00–17:00', '19:00–05:00'].includes(clockOf(last))) shifts.push(['last', 'Last used<small>' + clockOf(last) + '</small>']);
-  $(boxId).innerHTML = [['Day', WHEN[0]], ['Shift', shifts]].map(([name, list]) => '<div class="seg" role="group" aria-label="' + name + '">' + list.map(([k, t]) => '<button type="button" data-when="' + k + '" aria-pressed="' + !!on[k] + '">' + t + '</button>').join('') + '</div>').join('');
+  const shifts = [...WHEN[1]]; if (last && !['07:00–17:00', '19:00–05:00'].includes(clockOf(last))) shifts.push(['last', SUN + 'Last time<small>' + clockOf(last) + '</small>']);
+  $(boxId).innerHTML = [['Day', WHEN[0]], ['Shift', shifts]].map(([name, list]) => '<div class="seg big" role="group" aria-label="' + name + '">' + list.map(([k, t]) => '<button type="button" data-when="' + k + '" aria-pressed="' + !!on[k] + '">' + t + '</button>').join('') + '</div>').join('');
 }
 function setWhen(sId, eId, k) {
   let a = parseLocal($(sId).value), b = parseLocal($(eId).value);
@@ -711,7 +749,7 @@ const valuesOf = (ids) => Object.fromEntries(ids.map((k) => [k, $(k).value]));
 const DRAFTS = {
   log: {
     read: () => ({ sel, f: valuesOf(L_FIELDS) }),
-    put: (d) => { if (d.sel && !emp(d.sel)) return; if (d.sel) pickEmp(d.sel); L_FIELDS.forEach((k) => { $(k).value = d.f[k] ?? ''; if (k === 'project') fillClients(); }); $('slider').value = duration(); $('rc').textContent = $('remarks').value.length + ' / 500 characters'; }
+    put: (d) => { if (d.sel && !emp(d.sel)) return; if (d.sel) pickEmp(d.sel); L_FIELDS.forEach((k) => { $(k).value = d.f[k] ?? ''; if (k === 'project') fillClients(); }); $('rc').textContent = $('remarks').value.length + ' / 500 characters'; }
   },
   bulk: {
     read: () => ({ picked: [...bulk.picked], own: bulk.own, project: $('bProject').value, client: $('bClient').value, group: { ...groupHours(), remarks: $('bRemarks').value } }),
@@ -729,7 +767,7 @@ const DRAFTS = {
   }
 };
 function setGroup(g) {
-  $('bStart').value = g.start; $('bEnd').value = g.end; $('bSlider').value = Math.min(16, Math.max(0.5, hoursOf(g).d));
+  $('bStart').value = g.start; $('bEnd').value = g.end; delete $('bHours').dataset.multi;
   $('bHours').innerHTML = hoursHtml(g); $('bRemarks').value = g.remarks || ''; $('bRc').textContent = $('bRemarks').value.length + ' / 500 characters';
   renderBulkList();
 }
@@ -743,12 +781,13 @@ function restoreDraft(kind) {
 function startForms() { resetLog(); resetBulk(); resetUpd(); ['log', 'bulk', 'upd'].forEach(restoreDraft); }
 function showDraftNote(kind) {
   const el = $(kind + 'Draft'); el.classList.toggle('hide', !draftNote[kind]);
-  if (draftNote[kind]) el.innerHTML = '<span>Unfinished from ' + stamp(draftNote[kind]) + '.</span><button type="button" class="link" data-fresh="' + kind + '">Start over</button>';
+  if (draftNote[kind]) el.innerHTML = '<span>You did not finish this one.</span><button type="button" class="link" data-fresh="' + kind + '">Start over</button>';
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-fresh]'); if (!b) return;
   const kind = b.dataset.fresh; clearDraft(kind);
-  if (kind === 'log') { resetLog(); renderLog(); } else if (kind === 'bulk') { resetBulk(); renderBulk(); } else { resetUpd(); prefillUpd(); renderUpd(); }
+  if (kind === 'log') resetLog(); else if (kind === 'bulk') resetBulk(); else { resetUpd(); prefillUpd(); }
+  wizOpen(kind); RENDER[WIZ[kind].screen]();
 });
 
 // ---------- repeat the last crew ----------
@@ -762,10 +801,9 @@ function lastCrews() {
   return Object.entries(groups).map(([project, people]) => ({ project, logs: Object.values(people) }));
 }
 function renderRepeat() {
-  const crews = shownDay() === todayKey() ? lastCrews() : []; $('repeat').classList.toggle('hide', !crews.length);
+  const crews = lastCrews(); $('repeat').classList.toggle('hide', !crews.length);
   if (!crews.length) return;
-  $('repeat').innerHTML = '<h2>Same crew as ' + fmtDay(new Date(crews[0].logs[0].start)) + '?</h2><p class="hint">Fills in Bulk log with the same people and times. Check it before you submit.</p><div class="stack">' +
-    crews.map((c) => '<button type="button" class="goto" data-repeat="' + esc(c.project) + '"><span><strong style="font-weight:600">' + esc(c.project) + ' · ' + plural(c.logs.length, 'person', 'people') + '</strong><span class="meta">' + c.logs.map((l) => esc(emp(l.empId).name)).join(', ') + '</span></span>' + ARROW + '</button>').join('') + '</div>';
+  $('repeat').innerHTML = crews.map((c) => '<button type="button" class="goto" data-repeat="' + esc(c.project) + '"><span><strong>Same crew as ' + fmtDay(new Date(c.logs[0].start)) + '</strong><span class="meta">' + plural(c.logs.length, 'person', 'people') + ', ' + esc(prjName(c.project) || c.project) + '</span></span>' + ARROW + '</button>').join('');
 }
 $('repeat').onclick = (e) => {
   const b = e.target.closest('[data-repeat]'), c = b && lastCrews().find((x) => x.project === b.dataset.repeat); if (!c) return;
@@ -796,7 +834,7 @@ function resetBulk() {
   bulk = { picked: new Set(), own: {} };
   $('bProject').innerHTML = '<option value="">Select project</option>' + Object.keys(PRJ).map((p) => '<option value="' + esc(p) + '">' + esc(both(p, prjName(p))) + '</option>').join('');
   const s = new Date(); s.setHours(7, 0, 0, 0); const en = new Date(s); en.setHours(17, 0);
-  $('bStart').value = localInput(s); $('bEnd').value = localInput(en); $('bSlider').value = 10;
+  $('bStart').value = localInput(s); $('bEnd').value = localInput(en); delete $('bHours').dataset.multi;
   $('bHours').innerHTML = hoursHtml(NO_HOURS); $('bRemarks').value = '';
   $('bRc').textContent = '0 / 500 characters';
   $('bulkErr').classList.add('hide');
@@ -816,8 +854,8 @@ function groupHours() {
 function hoursOf(v) {
   const a = parseLocal(v.start), b = parseLocal(v.end), d = a && b ? (b - a) / 3600000 : 0;
   const split = Object.fromEntries(CATS.map((c) => [c.k, num(v[c.k])])), ot = num(v.ot), sum = sumCats(split);
-  const problem = d <= 0 ? 'fix the working time' : d > 24 ? 'keep the shift under 24 hours' : startsLate(a) ? LATE : splitProblems(d, split, ot).join(' and ');
-  return { a, b, d, split, ot, sum, problem, badTime: d <= 0 || d > 24 || startsLate(a) };
+  const problems = d <= 0 ? [{ at: 'when', t: 'Check the start and finish times' }] : d > 24 ? [{ at: 'when', t: 'A shift must be under 24 hours' }] : startsLate(a) ? [{ at: 'when', t: LATE }] : splitProblems(d, split, ot), problem = problems.map((x) => x.t).join(' and ');
+  return { a, b, d, split, ot, sum, problem, problems };
 }
 const personHours = (id) => hoursOf(bulk.own[id] || groupHours());
 // An entry already on this phone that covers part of the same time, so nobody is logged twice.
@@ -828,8 +866,8 @@ const clashText = (l) => { const s = new Date(l.start); return 'Already logged '
 const tileHtml = (v, k, label) => '<label class="tile"><small>' + label + '</small><b></b><em></em><input data-f="' + k + '" value="' + esc(v[k]) + '" type="datetime-local" step="300"></label>';
 function ownHtml(id) {
   const v = bulk.own[id];
-  return '<div class="own" data-own="' + esc(id) + '"><div class="span">' + tileHtml(v, 'start', 'Start') + tileHtml(v, 'end', 'End') + '</div><div>' + hoursHtml(v) + '</div>' +
-    '<label>Remark for this person <span class="hint">Optional</span><textarea data-f="remarks" maxlength="500" style="min-height:64px;margin-top:6px" placeholder="Leave empty to use the group remark">' + esc(v.remarks) + '</textarea></label></div>';
+  return '<div class="own" data-own="' + esc(id) + '"><div class="span">' + tileHtml(v, 'start', 'Start') + tileHtml(v, 'end', 'Finish') + '</div>' + hoursHtml(v) +
+    '<label>Note for this person<textarea data-f="remarks" maxlength="500" style="min-height:64px;margin-top:6px">' + esc(v.remarks) + '</textarea></label></div>';
 }
 // The project's crew, narrowed by the filter box. Ticked people always stay in view.
 function visibleCrew() {
@@ -842,55 +880,55 @@ function renderBulkList() {
   const p = $('bProject').value;
   $('bTools').classList.toggle('hide', !p);
   $('bFilter').classList.toggle('hide', crewOf(p).length <= 10);
-  $('bList').innerHTML = !p ? '<p class="hint">Pick a project first and its crew shows up here.</p>' : visibleCrew().map((e) => {
+  $('bList').innerHTML = !p ? '' : visibleCrew().map((e) => {
     const on = bulk.picked.has(e.id), own = !!bulk.own[e.id];
-    return '<div class="pick" data-row="' + esc(e.id) + '"><div class="pickrow"><label><input type="checkbox" data-pick="' + esc(e.id) + '"' + (on ? ' checked' : '') + '><span class="grow"><strong>' + esc(e.name) + '</strong><small>' + [e.id, e.level, e.role].filter(Boolean).map(esc).join(' · ') + '</small><small data-status></small></span></label>' +
-      (on ? '<button type="button" class="link" data-adjust="' + esc(e.id) + '" aria-label="' + (own ? 'Use group hours for ' : 'Adjust hours for ') + esc(e.name) + '">' + (own ? 'Use group' : 'Adjust') + '</button>' : '') + '</div>' + (on && own ? ownHtml(e.id) : '') + '</div>';
+    return '<div class="pick' + (on ? ' on' : '') + '" data-row="' + esc(e.id) + '"><div class="pickrow"><label><input type="checkbox" data-pick="' + esc(e.id) + '"' + (on ? ' checked' : '') + '><span class="grow"><strong>' + esc(e.name) + '</strong><small>' + [e.id, e.level, e.role].filter(Boolean).map(esc).join(' · ') + '</small><small data-status></small></span></label>' +
+      (on ? '<button type="button" class="link" data-adjust="' + esc(e.id) + '" aria-label="' + (own ? 'Use the same hours for ' : 'Different hours for ') + esc(e.name) + '">' + (own ? 'Same hours' : 'Different hours?') + '</button>' : '') + '</div>' + (on && own ? ownHtml(e.id) : '') + '</div>';
   }).join('');
 }
 function bulkProblems(logs) {
-  const p = [], need = (at, t) => p.push({ at, t }), ids = [...bulk.picked], row = (id) => '#bList [data-row="' + id + '"]';
-  if (!$('bProject').value) need('#gProject', 'pick a project');
-  else if (!$('bClient').value) need('#gProject', 'pick a client');
-  if (!ids.length) need('#gCrew', 'tick at least one employee');
+  const p = [], need = (at, t) => p.push({ at, t }), ids = [...bulk.picked];
+  if (!$('bProject').value) need('project', 'Choose a project');
+  else if (!$('bClient').value) need('project', 'Choose a client');
+  if (!ids.length) need('who', 'Choose who worked');
   const g = hoursOf(groupHours());
-  if (g.problem && (!ids.length || ids.some((id) => !bulk.own[id]))) need(g.badTime ? '#gTime' : '#gSplit', g.problem);
+  if (g.problem && (!ids.length || ids.some((id) => !bulk.own[id]))) p.push(...g.problems);
   ids.forEach((id) => {
     const h = personHours(id);
-    if (bulk.own[id] && h.problem) need(row(id), h.problem + ' for ' + emp(id).name);
-    else if (clashOf(id, h, logs)) need(row(id), 'untick ' + emp(id).name + ' or change their time (already logged)');
+    if (bulk.own[id] && h.problem) need('check', emp(id).name + ': ' + h.problem);
+    else if (clashOf(id, h, logs)) need(bulk.own[id] ? 'check' : 'who', emp(id).name + ' is already logged for this time');
   });
   return p;
 }
 function renderBulk() {
-  $('bBy').textContent = 'Saved under ' + supLabel(me);
-  const logs = liveLogs(), g = hoursOf(groupHours()), n = bulk.picked.size;
+  const logs = liveLogs(), n = bulk.picked.size; let g = hoursOf(groupHours()); if (settle($('bHours'), g)) g = hoursOf(groupHours());
+  $('bBy').textContent = WIZ.bulk.at ? prjName($('bProject').value) || $('bProject').value : '';
   $('bTimeErr').classList.toggle('hide', g.d > 0);
   $('bDur').textContent = g.d > 0 ? fmtH(g.d) : '–';
-  showBreakdown($('bHours'), g); paintSlider('bSlider');
+  showBreakdown($('bHours'), g);
   pickRows('bProject', prjName); pickRows('bClient', cliName); $('bClientWrap').classList.toggle('hide', !$('bProject').value);
   showWhen('bStart', 'bEnd', 'bulkWhen'); showDraftNote('bulk');
   if ($('bProject').value) saveDraft('bulk'); else clearDraft('bulk');
-  $('bCount').textContent = $('bProject').value ? n + ' of ' + crewOf($('bProject').value).length + ' selected' : '';
+  $('bCount').textContent = $('bProject').value ? n + ' of ' + crewOf($('bProject').value).length : '';
   $('bNone').disabled = !n;
   document.querySelectorAll('#bList [data-row]').forEach((row) => {
     const id = row.dataset.row, h = personHours(id), clash = clashOf(id, h, logs), st = row.querySelector('[data-status]'), box = row.querySelector('[data-own]');
     st.className = clash ? 'warn' : 'by';
     st.textContent = clash ? clashText(clash) : bulk.picked.has(id) && h.d > 0 ? (bulk.own[id] ? 'Own hours, ' : '') + fmtT(h.a) + '–' + fmtT(h.b) + ', ' + fmtH(h.d) : '';
-    if (box) showBreakdown(box, h);
+    if (box) { const own = bulk.own[id]; if (settle(box, h)) { CATS.forEach((c) => { own[c.k] = box.querySelector('[data-f="' + c.k + '"]').value; }); showBreakdown(box, personHours(id)); } else showBreakdown(box, h); }
   });
   paintTiles();
   const p = bulkProblems(logs);
-  $('submitBulk').disabled = p.length > 0;
-  $('submitBulk').textContent = n ? 'Submit hours for ' + n + (n === 1 ? ' employee' : ' employees') : 'Submit hours';
-  showNext('bulkHint', p, 'Ready. This will be saved under your name.');
+  $('bCheck').innerHTML = '<p class="sumup"><strong>' + plural(n, 'person', 'people') + '</strong></p>' + ropeHtml({ v: 2, ...g.split, ot: g.ot }) + answerHtml('bulk', 'project', 'Project', prjName($('bProject').value) || $('bProject').value || 'Not chosen') + answerHtml('bulk', 'when', 'Time', g.a && g.b ? spanText(g.a, g.b) : 'Not set') + answerHtml('bulk', 'work', 'Work', workText(g.split)) + answerHtml('bulk', 'ot', 'Overtime', g.ot ? fmtH(g.ot) : 'No') + answerHtml('bulk', 'who', 'People', plural(n, 'person', 'people'));
+  $('submitBulk').textContent = n ? 'Submit for ' + plural(n, 'person', 'people') : 'Submit hours';
+  wizPaint('bulk', p);
 }
 $('bProject').onchange = () => { bulk = { picked: new Set(), own: {} }; openPick.bClient = false; fillBulkClients(); renderBulkList(); renderBulk(); };
 $('bClient').onchange = renderBulk;
 $('bAll').onclick = () => {
   const logs = liveLogs(); let skipped = 0;
   visibleCrew().forEach((e) => { if (bulk.picked.has(e.id)) return; if (clashOf(e.id, personHours(e.id), logs)) skipped++; else bulk.picked.add(e.id); });
-  if (skipped) toast(skipped + (skipped === 1 ? ' employee' : ' employees') + ' skipped: already logged for this time.');
+  if (skipped) toast(skipped + (skipped === 1 ? ' person is' : ' people are') + ' already logged for this time.');
   renderBulkList(); renderBulk();
 };
 $('bNone').onclick = () => { bulk = { picked: new Set(), own: {} }; renderBulkList(); renderBulk(); };
@@ -916,14 +954,13 @@ $('bulkForm').addEventListener('click', (e) => {
   const own = b.closest('[data-own]'), box = own || $('bHours');
   putRest(box.querySelector('[data-f="' + b.dataset.fill + '"]'), own ? personHours(own.dataset.own) : hoursOf(groupHours()));
 });
-['bStart', 'bEnd'].forEach((k) => $(k).oninput = () => { const d = hoursOf(groupHours()).d; if (d > 0) $('bSlider').value = Math.min(16, Math.max(0.5, Math.round(d * 2) / 2)); renderBulk(); });
-$('bSlider').oninput = () => { const a = parseLocal($('bStart').value); if (!a) return; $('bEnd').value = localInput(new Date(a.getTime() + $('bSlider').value * 3600000)); renderBulk(); };
+['bStart', 'bEnd'].forEach((k) => $(k).oninput = renderBulk);
 $('bHours').addEventListener('input', renderBulk);
 $('bRemarks').oninput = () => { $('bRc').textContent = $('bRemarks').value.length + ' / 500 characters'; renderBulk(); };
 $('bulkForm').onsubmit = (e) => {
   e.preventDefault();
   const logs = liveLogs(), p = bulkProblems(logs);
-  if (p.length) { $('bulkErr').textContent = 'Please ' + listText(p) + '.'; $('bulkErr').classList.remove('hide'); return; }
+  if (p.length) { $('bulkErr').textContent = listText(p); $('bulkErr').classList.remove('hide'); return; }
   const project = $('bProject').value, client = $('bClient').value, now = new Date(), shared = $('bRemarks').value.trim();
   // One ordinary entry per person, so records, totals and the export treat them like any other entry.
   const added = [...bulk.picked].map((id) => {
@@ -931,14 +968,13 @@ $('bulkForm').onsubmit = (e) => {
     return { v: 2, id: newId('L'), empId: id, project, client, by: me, start: h.a.toISOString(), end: h.b.toISOString(), ...h.split, ot: h.ot, remarks: ((own && own.remarks.trim()) || shared).slice(0, 500), at: now.toISOString() };
   });
   if (!save(K.logs, allLogs().concat(added))) return;
-  $('t-bulkok').textContent = 'Hours logged for ' + added.length + (added.length === 1 ? ' employee' : ' employees');
+  $('t-bulkok').textContent = 'Hours logged for ' + added.length + (added.length === 1 ? ' person' : ' people');
   $('bulkOkText').textContent = both(project, prjName(project)) + ' · ' + both(client, cliName(client));
   $('bulkOkList').innerHTML = added.map((l) => entryHtml(l)).join('');
-  showDayOf(added[0]); buzz(30);
+  buzz(30);
   clearDraft('bulk'); resetBulk();
   go('bulkok');
 };
-$('bulkRecords').onclick = () => { groupBy = 'prj'; go('records'); };
 
 // ---------- daily update (matches the WhatsApp daily report template) ----------
 const UF = ['uDate', 'uSite', 'uJob', 'uPlanned', 'uDays', 'uReach', 'uDrop', 'uLeave', 'uL3', 'uL2', 'uL1', 'uMandays', 'uProgress', 'uRemarks'];
@@ -990,7 +1026,7 @@ function resetUpd() {
   $('jobHint').classList.add('hide');
   $('updErr').classList.add('hide');
 }
-function chipsHtml(key, opts) { return opts.map((o) => '<button type="button" data-k="' + key + '" data-v="' + esc(o) + '" aria-pressed="' + (upd[key] === o) + '">' + esc(o) + ' shift</button>').join(''); }
+function chipsHtml(key, opts) { return opts.map((o) => '<button type="button" data-k="' + key + '" data-v="' + esc(o) + '" aria-pressed="' + (upd[key] === o) + '">' + (o === 'Day' ? SUN : MOON) + esc(o) + '</button>').join(''); }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; upd[b.dataset.k] = b.dataset.v; updTouched = true; renderUpd(); });
 $('addHk').onclick = () => { const t = 'Good housekeeping at the work area.'; const r = $('uRemarks'); if (!r.value.includes(t)) r.value = (r.value.trim() ? r.value.trim() + '\n' : '') + t; updTouched = true; renderUpd(); };
 const sameReport = () => myReports().find((u) => u.date === $('uDate').value && u.shift === upd.shift && u.job.toUpperCase() === $('uJob').value.trim().toUpperCase());
@@ -1003,35 +1039,33 @@ function loggedCrew() {
 $('crewFromLogs').onclick = () => { const n = loggedCrew(); $('uL3').value = n.L3; $('uL2').value = n.L2; $('uL1').value = n.L1; updTouched = true; updMandays(); renderUpd(); };
 function updProblems() {
   const p = [], need = (at, t) => p.push({ at, t });
-  if (!$('uDate').value) need('#uDate', 'pick the date');
-  if (!upd.shift) need('#shift', 'pick day or night shift');
-  if (!$('uSite').value.trim()) need('#uSite', 'enter the site');
-  if (!$('uJob').value.trim()) need('#uJob', 'enter the job no');
-  if (!crew()) need('#uCrewSec', 'enter the crew (L3, L2, L1)');
-  if (!$('uProgress').value.trim()) need('#uProgress', 'write today\'s progress');
-  if ($('uDate').value > todayKey()) need('#uDate', 'choose a date that is not after today');
-  if (sameReport()) need('#uDate', 'correct the report you already saved for this job, date and shift');
+  if (!$('uDate').value) need('day', 'Choose the date');
+  if (!upd.shift) need('day', 'Choose day or night');
+  if (!$('uSite').value.trim()) need('site', 'Type the site name');
+  if (!$('uJob').value.trim()) need('site', 'Type the job number');
+  if (!crew()) need('crew', 'Add at least one person');
+  if (!$('uProgress').value.trim()) need('done', 'Write what was done today');
+  if ($('uDate').value > todayKey()) need('day', 'The date can\'t be after today');
+  if (sameReport()) need('site', 'This job is already saved for this shift. Open Earlier updates to change it');
   return p;
 }
 function renderUpd() {
   paintTiles();
-  $('uBy').textContent = 'Saved under ' + supLabel(me);
+  $('uBy').textContent = WIZ.upd.at ? $('uSite').value.trim() : '';
   $('shift').innerHTML = chipsHtml('shift', ['Day', 'Night']);
   $('crewTotal').textContent = two(crew());
-  const n = $('uPhotos').files.length; $('photoNote').textContent = (n ? n + ' photo' + (n > 1 ? 's' : '') + ' selected. ' : '') + 'Photos are not kept in the app. Share them right after you save.';
+  const n = $('uPhotos').files.length; $('photoNote').textContent = (n ? n + ' photo' + (n > 1 ? 's' : '') + ' selected. ' : '') + 'Photos are not kept in the app. Send them after you save.';
   const p = updProblems();
   const lc = loggedCrew(), any = lc.L3 + lc.L2 + lc.L1;
   $('crewFromLogs').classList.toggle('hide', !any);
-  $('crewFromLogs').textContent = 'Use logged hours: L3 ' + lc.L3 + ', L2 ' + lc.L2 + ', L1 ' + lc.L1;
-  $('t-update').textContent = updEditing ? 'Correct site update' : 'Daily site update';
-  $('cancelUpd').classList.toggle('hide', !updEditing);
+  $('crewFromLogs').textContent = 'Use today\'s logged crew (' + plural(any, 'person', 'people') + ')';
+  $('t-update').textContent = updEditing ? 'Change update' : 'Site update';
   showDraftNote('upd');
   if (updTouched && !updEditing) saveDraft('upd');
-  $('sendUpd').disabled = p.length > 0;
-  showNext('updHint', p, 'Ready. This will be saved under your name.');
+  $('sendUpd').textContent = updEditing ? 'Save change' : 'Save and send'; wizPaint('upd', p);
   const ups = load(K.upd, []).filter((u) => u.v === 2 && u.by === me).sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at)).slice(0, allReports ? undefined : 5);
   $('moreUpd').classList.toggle('hide', allReports || load(K.upd, []).filter((u) => u.v === 2 && u.by === me).length <= 5);
-  $('recentUpd').innerHTML = ups.length ? ups.map((u) => '<div class="entry" style="padding:14px 0"><div class="line"><span class="grow"><strong>' + esc(u.site) + '</strong><span class="meta">' + esc(dmy(u.date)) + ', ' + esc(u.shift) + ' · Job ' + esc(u.job) + ' · Crew ' + u.crew + (u.sample ? ' · sample' : '') + '</span></span></div><p style="margin-top:6px">' + esc(u.progress) + '</p><div class="acts"><button type="button" class="btn ghost small" data-rep="open" data-id="' + esc(u.id) + '">Open message</button><button type="button" class="btn ghost small" data-rep="edit" data-id="' + esc(u.id) + '">Correct</button></div></div>').join('') : emptyHtml('No site updates yet', 'The ones you save show up here.');
+  $('recentUpd').innerHTML = ups.length ? ups.map((u) => '<div class="entry" style="padding:14px 0"><div class="line"><span class="grow"><strong>' + esc(u.site) + '</strong><span class="meta">' + esc(dmy(u.date)) + ', ' + esc(u.shift) + ' · Job ' + esc(u.job) + ' · Crew ' + u.crew + (u.sample ? ' · sample' : '') + '</span></span></div><p style="margin-top:6px">' + esc(u.progress) + '</p><div class="acts"><button type="button" class="btn ghost small" data-rep="open" data-id="' + esc(u.id) + '">Open</button><button type="button" class="btn ghost small" data-rep="edit" data-id="' + esc(u.id) + '">Change</button></div></div>').join('') : emptyHtml('No site updates yet', 'The ones you save show up here.');
 }
 $('updForm').addEventListener('input', (e) => {
   updTouched = true;
@@ -1044,7 +1078,6 @@ $('updForm').addEventListener('input', (e) => {
 $('uPhotos').addEventListener('change', renderUpd);
 let allReports = false;
 $('moreUpd').onclick = () => { allReports = true; renderUpd(); };
-$('cancelUpd').onclick = () => { resetUpd(); restoreDraft('upd'); go('update'); };
 const U_FIELDS = { uDate: 'date', uSite: 'site', uJob: 'job', uPlanned: 'planned', uDays: 'days', uReach: 'reach', uDrop: 'drop', uLeave: 'leave', uL3: 'l3', uL2: 'l2', uL1: 'l1', uMandays: 'mandays', uProgress: 'progress', uRemarks: 'remarks' };
 $('recentUpd').onclick = (e) => {
   const b = e.target.closest('[data-rep]'), u = b && load(K.upd, []).find((x) => x.id === b.dataset.id && x.by === me); if (!u) return;
@@ -1092,7 +1125,7 @@ function waText(u) {
 $('updForm').onsubmit = (e) => {
   e.preventDefault();
   const p = updProblems();
-  if (p.length) { $('updErr').textContent = 'Please ' + listText(p) + '.'; $('updErr').classList.remove('hide'); return; }
+  if (p.length) { $('updErr').textContent = listText(p); $('updErr').classList.remove('hide'); return; }
   const v = (k) => $(k).value.trim();
   const old = updEditing && load(K.upd, []).find((x) => x.id === updEditing && x.by === me), files = [...$('uPhotos').files];
   let u = { v: 2, id: newId('U'), by: me, at: new Date().toISOString(), date: v('uDate'), shift: upd.shift, site: v('uSite'), job: v('uJob'), planned: v('uPlanned'), days: v('uDays') === '' ? '' : int(v('uDays')), reach: v('uReach'), drop: v('uDrop'), leave: v('uLeave'), l3: int(v('uL3')), l2: int(v('uL2')), l1: int(v('uL1')), crew: crew(), mandays: v('uMandays') === '' ? '' : int(v('uMandays')), progress: v('uProgress'), remarks: v('uRemarks'), photos: $('uPhotos').files.length };
@@ -1150,12 +1183,12 @@ function renderRecords() {
   $('exportXlsx').disabled = !live.some((l) => monthOf(l.start) === month); $('exportCsv').disabled = !live.length;
   const n = unsent().length;
   $('sendOffice').disabled = !n && !load(K.sent, {})[me];
-  $('sendHint').textContent = (n ? plural(n, 'new or changed record') + ' to send. ' : 'Everything has been sent. ') + 'The file holds all your hours and site updates, so sending it twice does no harm.';
+  $('sendHint').textContent = n ? plural(n, 'record') + ' to send.' : 'Everything has been sent.';
   if (!mine.length) { $('recList').innerHTML = emptyHtml('No hours logged yet', 'Entries you submit show up here, ready to check and send.'); $('removed').classList.add('hide'); return; }
   const q = $('recSearch').value.trim().toLowerCase();
   const hit = (l) => monthOf(l.start) === month && (!q || [l.empId, emp(l.empId) && emp(l.empId).name, l.project, prjName(l.project), l.client, l.remarks].some((x) => String(x || '').toLowerCase().includes(q)));
   const g = GROUPS[groupBy], groups = groupRows(live.filter(hit), g.key); if (g.newestFirst) groups.reverse();
-  $('recList').innerHTML = groups.map(([k, rows]) => '<section class="group"><h3>' + esc(g.title(k)) + '</h3><p class="hint">' + plural(rows.length, 'entry', 'entries') + ' · ' + fmtH(categoryTotals(rows).total) + '<br>' + esc(totalsText(rows)) + '</p>' + rows.map((l) => entryHtml(l, true, '', groupBy === 'emp')).join('') + '</section>').join('') || (q ? emptyHtml('Nothing matches "' + esc(q) + '"', 'Only ' + periodLabel(month) + ' is searched. Try another month, or a shorter word.') : emptyHtml('Nothing in ' + periodLabel(month), 'Entries for this month were removed.'));
+  $('recList').innerHTML = groups.map(([k, rows]) => '<section class="group"><h3>' + esc(g.title(k)) + '</h3><p class="hint">' + plural(rows.length, 'entry', 'entries') + ' · ' + fmtH(categoryTotals(rows).total) + (groupBy === 'day' ? '' : '<br>' + esc(totalsText(rows))) + '</p>' + rows.map((l) => entryHtml(l, true, '', groupBy === 'emp')).join('') + '</section>').join('') || (q ? emptyHtml('Nothing matches "' + esc(q) + '"', 'Only ' + periodLabel(month) + ' is searched. Try another month, or a shorter word.') : emptyHtml('Nothing in ' + periodLabel(month), 'Entries for this month were removed.'));
   const gone = mine.filter((l) => l.void && hit(l));
   $('removed').classList.toggle('hide', !gone.length);
   $('removedSum').textContent = plural(gone.length, 'removed entry', 'removed entries');
@@ -1188,15 +1221,21 @@ $('sendOffice').onclick = () => sendFile('AnchorLog office file');
 
 // ---------- this phone: company lists, backup, password ----------
 const LIST_NAMES = { emp: 'employees', prj: 'projects', sup: 'supervisors' };
+const PHONE = '<svg class="pic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h14v26H9zM14 25h4"/></svg>';
+function renderLook() {
+  const look = getLook();
+  $('lookMode').innerHTML = [['light', SUN, 'Light'], ['dark', MOON, 'Dark'], ['auto', PHONE, 'Same as phone']].map(([v, p, t]) => '<button type="button" data-look="mode" data-v="' + v + '" aria-pressed="' + (look.mode === v) + '">' + p + t + '</button>').join('');
+  $('lookColour').innerHTML = Object.entries(COLOURS).map(([v, [t, c]]) => '<button type="button" data-look="colour" data-v="' + v + '" aria-pressed="' + (look.colour === v) + '"><i style="background:' + c + '"></i>' + t + '</button>').join('');
+}
+$('lookRow').onclick = (e) => { const b = e.target.closest('[data-look]'); if (!b) return; if (save(K.look, { ...getLook(), [b.dataset.look]: b.dataset.v })) { applyLook(); renderLook(); $('lookRow').querySelector('[data-v=' + b.dataset.v + ']').focus({ preventScroll: true }); } };
 function renderSetup() {
+  renderLook();
   const own = load(K.lists, null);
   $('setupBack').classList.toggle('hide', !!me); $('setupHead').classList.toggle('formhead', !me);
   if (me) { $('sWho').textContent = SUP[me].name; $('sSub').textContent = me + ' · ' + SUP[me].site; }
   $('listNow').textContent = (own ? 'Your lists, loaded ' + stamp(own.at) + ': ' : 'Sample lists: ') + plural(EMP.length, 'employee') + ', ' + plural(Object.keys(PRJ).length, 'project') + ', ' + plural(Object.keys(SUP).length, 'supervisor') + '.';
   $('dropLists').classList.toggle('hide', !own || !me);
-  $('pwCodeRow').classList.toggle('hide', !authOn());
-  $('authNow').textContent = authOn() ? 'On. You need 6 numbers from the app to sign in and to change your password.' : 'Off. Turn it on to also need 6 numbers from an app when you sign in or change your password.';
-  $('authOpen').textContent = authOn() ? 'Turn off' : 'Turn on';
+  $('authNow').textContent = authOn() ? 'On' : 'Off';
   document.querySelectorAll('[data-signed]').forEach((el) => el.classList.toggle('hide', !me));
 }
 // Accepts the column names people commonly use, in any order.
@@ -1297,18 +1336,37 @@ async function changePassword(pw, code) {
   if (code) saveAuth(me, old);
   return false;
 }
-$('pwForm').onsubmit = async (e) => {
-  e.preventDefault();
-  try {
-    if ($('newPw').value.length < 10) throw new Error('The new password must be at least 10 characters.');
-    if ($('newPw').value !== $('newPw2').value) throw new Error('The two new passwords do not match.');
-    await confirmPw($('oldPw').value);
-    const code = authOn() ? await confirmCode(me, $('oldPw').value, $('pwCode').value) : null;
+function clearPass() { ['oldPw', 'newPw', 'newPw2'].forEach((k) => { $(k).value = ''; $(k).type = 'password'; }); $('passCode').value = ''; passCode = null; $('passShow').checked = false; $('passErr').classList.add('hide'); }
+function passProblems() {
+  const p = [], now = $('oldPw').value, next = $('newPw').value;
+  if (!now) p.push({ at: 'old', t: 'Type your password' });
+  if (authOn() && ![6, 10].includes($('passCode').value.replace(/\D/g, '').length)) p.push({ at: 'code', t: 'Type all 6 numbers' });
+  if (next.length < 10) p.push({ at: 'new', t: next ? plural(10 - next.length, 'more letter or number', 'more letters or numbers') : 'Type a new password' });
+  else if (next === now) p.push({ at: 'new', t: 'This is your old password. Choose a different one' });
+  if (!$('newPw2').value) p.push({ at: 'again', t: 'Type it one more time' }); else if ($('newPw2').value !== next) p.push({ at: 'again', t: 'The two passwords are not the same' });
+  return p;
+}
+// A code works only once and every check runs again at the end, so the accepted one is remembered.
+async function checkPassCode() {
+  if (!authOn()) return;
+  const pw = $('oldPw').value, typed = $('passCode').value;
+  if (!passCode || passCode.pw !== pw || passCode.typed !== typed) passCode = { pw, typed, code: await confirmCode(me, pw, typed) };
+}
+function renderPass() { const st = WIZ.pass.steps[WIZ.pass.at]; $('passUser').value = me; $('pBy').textContent = st.by || ''; wizPaint('pass', passProblems()); }
+WIZ.pass.fail = (e) => { $('passErr').textContent = e.message; $('passErr').classList.remove('hide'); shake($('passErr')); buzz(40); };
+$('passForm').addEventListener('input', () => { $('passErr').classList.add('hide'); renderPass(); });
+$('passShow').onchange = () => ['oldPw', 'newPw', 'newPw2'].forEach((k) => { $(k).type = $('passShow').checked ? 'text' : 'password'; });
+$('passForm').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.type !== 'checkbox' && WIZ.pass.at < lastStep(WIZ.pass)) { e.preventDefault(); wizNext('pass'); } });
+$('passForm').onsubmit = async (e) => {
+  e.preventDefault(); if (passProblems().length || WIZ.pass.busy) return;
+  WIZ.pass.busy = true;
+  try { // every check runs again, so no step can be jumped over
+    for (const st of WIZ.pass.steps) if (st.check) await st.check();
+    const code = authOn() ? passCode.code : null;
     if (!await changePassword($('newPw').value, code)) return;
-    ['oldPw', 'newPw', 'newPw2', 'pwCode'].forEach((k) => { $(k).value = ''; });
-    renderSetup();
-    setupMsg('Password changed.' + (code && code.backup ? ' ' + BACKUP_USED : ''), true);
-  } catch (err) { setupMsg(err.message); }
+    $('passokText').textContent = 'Use the new password next time you sign in.' + (code && code.backup ? ' ' + BACKUP_USED : '');
+    go('passok');
+  } catch (err) { WIZ.pass.fail(err); } finally { WIZ.pass.busy = false; }
 };
 // ---------- authenticator app ----------
 // Asked for at every sign-in and password change. Johann chose the supervisor's own phone for the authenticator app,
@@ -1317,6 +1375,7 @@ $('pwForm').onsubmit = async (e) => {
 // only the office server can close that gap.
 const authOn = (id = me) => !!load(K.auth, {})[id];
 function saveAuth(id, rec) { const all = load(K.auth, {}); if (rec) all[id] = rec; else delete all[id]; return save(K.auth, all); }
+const WRONG_CODE = 'Those numbers are wrong or too old. Type the ones showing now. If it keeps failing, check that your phone shows the right time.';
 const BACKUP_USED = 'Your backup number is used up and the authenticator is off. Turn it on again in Settings.';
 // Checks the 6 numbers, or the 10-digit backup number. pw must already be confirmed, because it unlocks the key.
 // Wrong codes are counted apart from wrong passwords, so typing the right password does not reset them.
@@ -1326,25 +1385,32 @@ async function confirmCode(id, pw, typed) {
   if (code.length !== Authenticator.DIGITS && code.length !== Authenticator.BACKUP_DIGITS) throw new Error('Type all 6 numbers from your authenticator app.');
   const keys = await Authenticator.open(rec, pw), backup = code === keys.backup;
   const step = backup ? 0 : await Authenticator.check(keys.secret, code, rec.last);
-  if (!backup && !step) { recordFail(who); throw new Error('Those numbers are wrong or too old. Type the ones showing now. If it keeps failing, check that your phone shows the right time.'); }
+  if (!backup && !step) { recordFail(who); throw new Error(WRONG_CODE); }
   clearFails(who);
   if (step) saveAuth(id, { ...rec, last: step });
   return { keys, backup };
 }
+// One thing to do per step. Turning it off uses the first and the code step only.
 const AUTH_STEPS = {
-  password: { title: 'Type your password', html: () => '<div class="field"><label for="auPw">Your password</label><input type="password" id="auPw" autocomplete="current-password"></div>', button: 'Next' },
-  scan: { title: 'Add AnchorLog to your authenticator app', html: () => '<p>You need Google Authenticator or Microsoft Authenticator on this phone. Copy this key.</p><span class="digits key">' + au.keys.secret.replace(/(.{4})(?=.)/g, '$1 ') + '</span><button type="button" class="btn ghost" id="auCopy">Copy the key</button><p class="gap">Open the authenticator app, tap +, choose to type a key, and paste it. Name it AnchorLog.</p><p class="gap"><a class="link" href="' + esc(Authenticator.link(au.keys.secret, me)) + '">Or let this phone open the app</a></p><details><summary class="link">Use a different phone</summary><p>Scan this picture with the authenticator app on that phone.</p><div class="qr">' + Authenticator.qrSvg(Authenticator.link(au.keys.secret, me)) + '</div></details>', button: 'I added it' },
-  code: { title: 'Type the 6 numbers', html: () => '<p style="margin:0 0 14px">Your authenticator app shows 6 numbers for AnchorLog. They change every 30 seconds.</p><div class="field"><label for="auCode">6 numbers</label><input type="text" class="code" id="auCode" inputmode="numeric" autocomplete="off" maxlength="12"></div>' + (authOn() ? '<p class="hint">Authenticator app gone? Type the 10-digit backup number instead.</p>' : ''), button: 'Next' },
-  backup: { title: 'Write this number down', html: () => '<p>Write it on paper and keep it safe, not on this phone. It works once, if you lose the authenticator app. Without it you could be locked out.</p><div class="digits">' + au.keys.backup.replace(/^(.{5})/, '$1 ') + '</div>', button: 'I wrote it down' },
-  on: { title: 'The authenticator is on', html: () => '<p>You now need 6 numbers from the app to sign in and to change your password.</p>', button: 'Done' },
-  off: { title: 'The authenticator is off', html: () => '<p>You now need only your password.</p>', button: 'Done' }
+  password: { q: 'Type your password', html: () => '<input type="password" id="auPw" aria-label="Your password" autocomplete="current-password">', button: 'Next' },
+  copy: { q: 'Copy this key', by: 'It joins AnchorLog to your authenticator app.', html: () => '<span class="digits key">' + au.keys.secret.replace(/(.{4})(?=.)/g, '$1 ') + '</span><button type="button" class="btn ghost" id="auCopy">Copy the key</button><details class="note gap"><summary>Use a different phone</summary><p>Scan this picture with the authenticator app on that phone.</p><div class="qr">' + Authenticator.qrSvg(Authenticator.link(au.keys.secret, me)) + '</div></details>', button: 'Next' },
+  add: { q: 'Paste it in the app', by: 'Use Google Authenticator or Microsoft Authenticator.', html: () => '<ol class="todo"><li>Open the authenticator app</li><li>Tap +</li><li>Choose to type a key</li><li>Type AnchorLog as the name</li><li>Paste the key</li></ol><p class="gap"><a class="link" href="' + esc(Authenticator.link(au.keys.secret, me)) + '">Or let this phone do it</a></p>', button: 'I did it' },
+  code: { q: 'Type the 6 numbers', by: 'The app shows them next to AnchorLog.', html: () => '<input type="text" class="code" id="auCode" aria-label="6 numbers from your authenticator app" inputmode="numeric" autocomplete="one-time-code" maxlength="12">' + (authOn() ? '<p class="hint gap">App gone? Type your 10-digit backup number.</p>' : ''), button: 'Next' },
+  backup: { q: 'Write this on paper', by: 'You need it if you lose the app. Without it you cannot sign in.', html: () => '<div class="digits">' + au.keys.backup.replace(/^(.{5})/, '$1 ') + '</div><p>This number works one time. Do not keep it on this phone.</p>', button: 'I wrote it down' },
+  on: { q: 'It is on', by: 'You now need 6 numbers from the app to sign in and to change your password.', html: () => '', button: 'Done' },
+  off: { q: 'It is off', by: 'You now need only your password.', html: () => '', button: 'Done' }
 };
-function startAuth() { au = { flow: authOn() ? ['password', 'code', 'off'] : ['password', 'scan', 'code', 'backup', 'on'], at: 0 }; drawAuth(); }
-function drawAuth() {
-  const name = au.flow[au.at], s = AUTH_STEPS[name], last = au.at === au.flow.length - 1;
-  $('authForm').innerHTML = (last ? '' : '<p class="hint">Step ' + (au.at + 1) + ' of ' + (au.flow.length - 1) + '</p>') + '<h2 id="auTitle" tabindex="-1">' + s.title + '</h2><div id="auMsg"></div>' + s.html() + '<button class="btn gap" type="submit">' + s.button + '</button>';
-  window.scrollTo(0, 0); ($('auPw') || $('auCode') || $('auTitle')).focus();
+const authLast = () => au.at === au.flow.length - 1;
+function startAuth() { au = { on: authOn(), flow: authOn() ? ['password', 'code', 'off'] : ['password', 'copy', 'add', 'code', 'backup', 'on'], at: 0 }; drawAuth(); }
+function drawAuth(cls = '') {
+  const s = AUTH_STEPS[au.flow[au.at]], f = $('authForm');
+  $('auSteps').innerHTML = au.flow.slice(0, -1).map((x, i) => '<i' + (i <= au.at ? ' class="on"' : '') + '></i>').join('');
+  $('auTitle').textContent = au.on && !au.at ? 'Type your password to turn it off' : s.q; $('auBy').textContent = s.by || '';
+  f.innerHTML = '<section>' + s.html() + '</section><div class="err hide" id="auMsg" role="alert"></div><div class="action"><button class="btn" type="submit">' + s.button + '</button></div>';
+  f.className = cls; window.scrollTo(0, 0); ($('auPw') || $('auCode') || $('auTitle')).focus();
 }
+function authBack() { if (!au || !au.at || authLast()) go('setup'); else { au.at--; drawAuth('bwd'); } }
+$('auBack').onclick = authBack;
 $('authForm').onclick = async (e) => {
   if (e.target.id !== 'auCopy') return;
   try { await navigator.clipboard.writeText(au.keys.secret); toast('Key copied.'); } catch (err) { toast('Could not copy. Press and hold the key instead.'); }
@@ -1353,20 +1419,23 @@ $('authForm').onsubmit = async (e) => {
   e.preventDefault();
   const mine = au, name = au.flow[au.at], btn = $('authForm').querySelector('[type=submit]');
   if (btn.disabled) return;
+  if (authLast()) { go('setup'); return; }
   btn.disabled = true;
   try {
-    if (name === 'password') { const pw = $('auPw').value; await confirmPw(pw); mine.pw = pw; if (!authOn()) mine.keys = Authenticator.newKeys(); }
-    if (name === 'code' && authOn()) { await confirmCode(me, mine.pw, $('auCode').value); if (!saveAuth(me, null)) return; }
+    // Going back and forward keeps the same key, so the one already in the authenticator app still fits.
+    if (name === 'password') { const pw = $('auPw').value; await confirmPw(pw); mine.pw = pw; if (!mine.on && !mine.keys) mine.keys = Authenticator.newKeys(); }
+    if (name === 'code' && mine.on) { await confirmCode(me, mine.pw, $('auCode').value); if (au !== mine || !saveAuth(me, null)) return; }
     else if (name === 'code') {
       mine.last = await Authenticator.check(mine.keys.secret, $('auCode').value.replace(/\D/g, ''));
-      if (!mine.last) throw new Error('Those numbers are wrong or too old. Type the ones showing now. If it keeps failing, check that your phone shows the right time.');
+      if (!mine.last) throw new Error(WRONG_CODE);
     }
-    // Turned on only now, so nobody is left without the backup number.
-    if (name === 'backup' && !saveAuth(me, { ...(await Authenticator.seal(mine.keys, mine.pw)), last: mine.last })) return;
+    if (name === 'backup') { // turned on only now, so nobody is left without the backup number
+      const rec = { ...(await Authenticator.seal(mine.keys, mine.pw)), last: mine.last };
+      if (au !== mine || !saveAuth(me, rec)) return;
+    }
     if (au !== mine) return; // left the screen meanwhile
-    if (mine.at === mine.flow.length - 1) { go('setup'); return; }
-    mine.at++; drawAuth();
-  } catch (err) { if (au === mine) { $('auMsg').innerHTML = '<div class="err shake" role="alert">' + esc(err.message || 'That did not work. Please try again.') + '</div>'; buzz(40); } }
+    deeper(); mine.at++; drawAuth('fwd');
+  } catch (err) { if (au === mine) { const m = $('auMsg'); m.textContent = err.message || 'That did not work. Please try again.'; m.classList.remove('hide'); shake(m); buzz(40); } }
   finally { btn.disabled = false; }
 };
 $('clearAll').onclick = () => { $('clearConfirm').classList.remove('hide'); $('clearPw').focus(); };
@@ -1403,7 +1472,7 @@ function setLoginHelp() {
   $('demoHelp').classList.toggle('hide', own);
   $('firstLists').classList.toggle('hide', own || Object.keys(load(K.pw, {})).length > 0);
 }
-setMode('signin'); setLoginHelp();
+setMode(Object.keys(load(K.pw, {})).length ? 'signin' : 'create'); setLoginHelp();
 let saved = null; try { saved = JSON.parse(localStorage.getItem(K.sess) || sessionStorage.getItem(K.sess) || 'null'); } catch (e) {}
 if (saved && SUP[saved.id] && saved.exp > Date.now()) { me = saved.id; startForms(); go('home'); } else { try { localStorage.removeItem(K.sess); sessionStorage.removeItem(K.sess); } catch (e) {} resetLog(); resetBulk(); resetUpd(); go('login'); }
 // Ask the phone not to clear saved entries when it runs low on space.

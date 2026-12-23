@@ -7,8 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AnchorLog</title>
 <meta name="description" content="AnchorLog demo: supervisors log working hours (onshore, offshore, training, OT) and send daily site updates.">
-<meta name="theme-color" content="#FFCC00" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#22231D" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FFCC00">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -16,7 +15,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="AnchorLog">
-<link rel="stylesheet" href="app.css?v=0.9">
+<script src="theme.js?v=1.1"></script>
+<link rel="stylesheet" href="app.css?v=1.1">
 </head>
 <body>
 <noscript><p style="padding:80px 24px">AnchorLog needs JavaScript. Turn it on in your browser settings, then open the app again.</p></noscript>
@@ -59,86 +59,76 @@
       </div>
       <button class="btn" type="submit" id="loginBtn">Sign in</button>
       <p class="gap"><span id="switchPrompt">First time here?</span> <button type="button" class="link" id="switchMode">Create your password</button></p>
-      <button type="button" class="btn ghost gap hide" id="firstLists" data-go="setup">Load our company lists first</button>
+      <button type="button" class="link hide" id="firstLists" data-go="setup">Office setup: load company lists</button>
       </div>
     </form>
-    <p class="foot"><span id="demoHelp">Demo IDs are SUP-07, SUP-12 and SUP-15. The first time, tap Create your password.<br></span>Everything is saved only on this phone. <span class="ver">Version 0.9 (demo)</span></p>
+    <p class="foot"><span id="demoHelp">Demo IDs are SUP-07, SUP-12 and SUP-15. The first time, tap Create your password.<br></span>Everything is saved only on this phone. <span class="ver">Version 1.1 (demo)</span></p>
   </main>
 </section>
 
-<!-- TODAY -->
+<!-- FIRST SCREEN -->
 <section class="screen" id="s-home" aria-labelledby="t-home">
   <header class="slab">
     <div class="whoami"><b id="hWho"></b><span id="hSub"></span></div>
     <h1 id="t-home"></h1>
-    <div class="week" id="week" role="group" aria-label="Choose a day"></div>
   </header>
   <main>
-    <p class="strip hide" id="offline" role="status"><strong>No signal.</strong> Keep logging, everything is saved on this phone.</p>
-    <div class="tip hide" id="installTip"></div>
-    <div class="sec hide" id="repeat"></div>
-    <p class="daytotal" id="dayTotal"></p>
-    <div class="keys" id="dayKeys"></div>
+    <p class="strip hide" id="offline" role="status"><strong>No signal.</strong> You can still work. Everything is saved on this phone.</p>
+    <div class="menu">
+      <div class="bigwrap">
+        <button data-go="log"><svg class="pic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13" cy="9" r="4.5"/><path d="M4 27c0-6 4-9.500 9-9.500 2 0 3.500.5 5 1.500"/><circle cx="23" cy="23" r="6"/><path d="M23 20v3l2 1.500"/></svg><span>Log hours<small>One person</small></span></button>
+        <button data-go="bulk"><svg class="pic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="16" cy="9" r="4.500"/><path d="M8 27c0-6 3.500-9.500 8-9.500s8 3.500 8 9.500"/><circle cx="5.500" cy="13" r="2.800"/><circle cx="26.500" cy="13" r="2.800"/><path d="M1.500 24c0-3 1.300-4.700 3.500-5M30.500 24c0-3-1.300-4.700-3.500-5"/></svg><span>Bulk log<small>Many people together</small></span></button>
+      </div>
+      <button class="site" data-go="update"><svg class="pic" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 6h18v22H7zM12 3.500h8V8h-8zM11.500 14h9M11.500 18.500h9M11.500 23h5"/></svg><span>Site update<small id="hUpd"></small></span></button>
+    </div>
+    <div class="hide" id="repeat"></div>
+    <h2 class="daytotal" id="dayTotal"></h2>
     <div id="crew"></div>
     <button class="goto hide" id="hSend" data-go="records"></button>
-    <p class="foot"><span id="hFoot"></span> <span class="ver">Version 0.9 (demo)</span></p>
+    <div class="tip hide" id="installTip"></div>
+    <p class="foot"><span class="ver">Version 1.1 (demo)</span></p>
   </main>
-  <div class="dock"><div>
-    <div class="bigwrap">
-      <button data-go="log">Log hours<small>One person</small></button>
-      <button data-go="bulk">Bulk log<small>Whole crew</small></button>
-    </div>
-    <button class="site" data-go="update">Site update<small id="hUpd"></small></button>
-  </div></div>
 </section>
 
-<!-- LOG HOURS -->
-<section class="screen" id="s-log" aria-labelledby="t-log">
-  <header class="slab formhead">
-    <div class="bar"><button class="back" data-go="home" aria-label="Back to the day"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="t-log">Log hours</h1></div>
-    <div class="sub" id="lBy"></div><div class="seg" id="lSwitch" role="group" aria-label="Log for"><button type="button" aria-pressed="true">One person</button><button type="button" data-go="bulk" aria-pressed="false">Bulk log</button></div>
+<!-- LOG HOURS: one question at a time -->
+<section class="screen wizard" id="s-log" aria-labelledby="t-log">
+  <header class="slab wiz">
+    <div class="bar"><button type="button" class="back" data-back="log" aria-label="Back one step"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span class="kick" id="t-log">Log hours</span><button type="button" class="back" data-go="home" aria-label="Close and go to the first screen"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="steps" id="lQSteps" aria-hidden="true"></div>
+    <h1 id="lQ" aria-live="polite"></h1>
+    <p class="sub" id="lBy"></p>
   </header>
   <main>
     <div class="draft hide" id="logDraft"></div>
     <form id="logForm" novalidate>
-      <section class="sec" id="sPerson">
-        <h2>Who worked?</h2>
-        <div id="empSearch">
-          <input type="text" id="q" placeholder="Name or employee ID" aria-label="Employee name or ID" autocomplete="off" aria-describedby="noMatch">
-          <div class="results hide" id="results" role="listbox" aria-label="Matching employees"></div>
-          <p class="hint gap hide" id="noMatch">No employee matches that name or ID.</p>
-          <div class="results recent" id="recentEmp"></div>
-        </div>
-        <div id="empCard" class="hide"></div>
+      <section data-in="who">
+        <input type="text" id="q" class="search" placeholder="Type a name or ID" aria-label="Employee name or ID" autocomplete="off">
+        <div class="results" id="results"></div>
       </section>
-      <section class="sec" id="sTime">
-        <h2>When?</h2>
+      <section data-in="when">
         <div class="when" id="logWhen"></div>
-        <div class="span"><label class="tile"><small>Start</small><b></b><em></em><input type="datetime-local" id="start" step="300"></label><label class="tile"><small>End</small><b></b><em></em><input type="datetime-local" id="end" step="300"></label></div>
-        <div class="dur"><label for="slider" style="margin:0">Length of shift</label><strong id="durLabel">10 h</strong></div>
-        <input type="range" id="slider" min="0.5" max="16" step="0.5" value="10" aria-describedby="durLabel">
-        <div class="err hide" id="timeErr">End time must be after the start time.</div>
+        <div class="span"><label class="tile"><small>Start</small><b></b><em></em><input type="datetime-local" id="start" step="300"></label><label class="tile"><small>Finish</small><b></b><em></em><input type="datetime-local" id="end" step="300"></label></div>
+        <p class="dur"><span>Total</span><strong id="durLabel">10 h</strong></p>
+        <div class="err hide" id="timeErr">The finish must be after the start.</div>
         <div class="err hide" id="clash" role="status"></div>
       </section>
-      <section class="sec" id="sSplit">
-        <h2>What kind of work?</h2>
-        <div id="split"></div>
-      </section>
-      <section class="sec" id="sProject">
-        <h2>Which project?</h2>
+      <section data-in="work ot" id="split"></section>
+      <section data-in="project">
         <select id="project" aria-label="Project number"></select><div class="opts" id="projectBox"></div>
-        <div id="clientWrap"><p class="h2 gap" style="font-weight:500;margin:18px 0 6px">Client</p><select id="client" aria-label="Client number"></select><div class="opts" id="clientBox"></div></div>
+        <div id="clientWrap"><h2>Which client?</h2><select id="client" aria-label="Client number"></select><div class="opts" id="clientBox"></div></div>
       </section>
-      <section class="sec">
-        <h2><label for="remarks" style="all:unset">Remarks</label> <span class="hint">Optional</span></h2>
-        <textarea id="remarks" maxlength="500" placeholder="Weather stop, extra work, anything the office should know" aria-describedby="rc"></textarea>
-        <p class="count" id="rc">0 / 500 characters</p>
+      <section data-in="check">
+        <div id="lCheck"></div>
+        <details class="note" id="lNote"><summary>Add a note for the office</summary>
+          <textarea id="remarks" maxlength="500" placeholder="Rain stop, extra work..." aria-label="Note" aria-describedby="rc"></textarea>
+          <p class="count" id="rc">0 / 500 characters</p>
+        </details>
+        <div class="err hide" id="logErr"></div>
       </section>
-      <div class="err hide" id="logErr"></div>
       <div class="action">
         <button type="button" class="next" id="submitHint"></button>
+        <button type="button" class="btn" data-next="log">Next</button>
         <button class="btn" type="submit" id="submitLog">Submit hours</button>
-        <button class="btn ghost small hide" style="width:100%" type="button" id="cancelEdit">Cancel correction</button>
       </div>
     </form>
   </main>
@@ -154,47 +144,44 @@
   <div class="stack"><button class="btn" data-go="log" data-reset="1">Log another person</button><button class="btn ghost" data-go="home">Done</button></div>
 </section>
 
-<!-- BULK LOG -->
-<section class="screen" id="s-bulk" aria-labelledby="t-bulk">
-  <header class="slab formhead">
-    <div class="bar"><button class="back" data-go="home" aria-label="Back to the day"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="t-bulk">Bulk log</h1></div>
-    <div class="sub" id="bBy"></div><div class="seg" role="group" aria-label="Log for"><button type="button" data-go="log" aria-pressed="false">One person</button><button type="button" aria-pressed="true">Bulk log</button></div>
+<!-- BULK LOG: the same questions for a whole crew -->
+<section class="screen wizard" id="s-bulk" aria-labelledby="t-bulk">
+  <header class="slab wiz">
+    <div class="bar"><button type="button" class="back" data-back="bulk" aria-label="Back one step"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span class="kick" id="t-bulk">Bulk log</span><button type="button" class="back" data-go="home" aria-label="Close and go to the first screen"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="steps" id="bQSteps" aria-hidden="true"></div>
+    <h1 id="bQ" aria-live="polite"></h1>
+    <p class="sub" id="bBy"></p>
   </header>
   <main>
     <div class="draft hide" id="bulkDraft"></div>
     <form id="bulkForm" novalidate>
-      <section class="sec" id="gProject">
-        <h2>Which project?</h2>
+      <section data-in="project">
         <select id="bProject" aria-label="Project number"></select><div class="opts" id="bProjectBox"></div>
-        <div id="bClientWrap"><p class="h2 gap" style="font-weight:500;margin:18px 0 6px">Client</p><select id="bClient" aria-label="Client number"></select><div class="opts" id="bClientBox"></div></div>
+        <div id="bClientWrap"><h2>Which client?</h2><select id="bClient" aria-label="Client number"></select><div class="opts" id="bClientBox"></div></div>
       </section>
-      <section class="sec" id="gCrew">
-        <h2>Who worked? <span class="hint" id="bCount" role="status"></span></h2>
-        <div class="tools hide" id="bTools"><button type="button" class="link" id="bAll">Select all</button><button type="button" class="link" id="bNone">Clear</button></div>
-        <input type="text" id="bFilter" class="hide" placeholder="Find by name or ID" aria-label="Find an employee" autocomplete="off">
+      <section data-in="when">
+        <div class="when" id="bulkWhen"></div>
+        <div class="span"><label class="tile"><small>Start</small><b></b><em></em><input type="datetime-local" id="bStart" step="300"></label><label class="tile"><small>Finish</small><b></b><em></em><input type="datetime-local" id="bEnd" step="300"></label></div>
+        <p class="dur"><span>Total for each person</span><strong id="bDur">10 h</strong></p>
+        <div class="err hide" id="bTimeErr">The finish must be after the start.</div>
+      </section>
+      <section data-in="work ot" id="bHours"></section>
+      <section data-in="check"><div id="bCheck"></div></section>
+      <section data-in="who check" id="gCrew">
+        <div class="tools" id="bTools"><button type="button" class="btn ghost small" id="bAll">Everyone</button><button type="button" class="btn ghost small" id="bNone">Clear</button><span class="hint" id="bCount" role="status"></span></div>
+        <input type="text" id="bFilter" class="search hide" placeholder="Type a name or ID" aria-label="Find an employee" autocomplete="off">
         <div id="bList"></div>
       </section>
-      <section class="sec" id="gTime">
-        <h2>When?</h2>
-        <div class="when" id="bulkWhen"></div>
-        <div class="span"><label class="tile"><small>Start</small><b></b><em></em><input type="datetime-local" id="bStart" step="300"></label><label class="tile"><small>End</small><b></b><em></em><input type="datetime-local" id="bEnd" step="300"></label></div>
-        <div class="dur"><label for="bSlider" style="margin:0">Length of shift, each</label><strong id="bDur">10 h</strong></div>
-        <input type="range" id="bSlider" min="0.5" max="16" step="0.5" value="10" aria-describedby="bDur">
-        <div class="err hide" id="bTimeErr">End time must be after the start time.</div>
+      <section data-in="check">
+        <details class="note" id="bNote"><summary>Add a note for the office</summary>
+          <textarea id="bRemarks" maxlength="500" placeholder="Added for everyone" aria-label="Note for everyone" aria-describedby="bRc"></textarea>
+          <p class="count" id="bRc">0 / 500 characters</p>
+        </details>
+        <div class="err hide" id="bulkErr"></div>
       </section>
-      <section class="sec" id="gSplit">
-        <h2>What kind of work?</h2>
-        <div id="bHours"></div>
-        <p class="hint gap">If someone worked different hours, tap Adjust next to their name.</p>
-      </section>
-      <section class="sec">
-        <h2>Remarks <span class="hint">Optional</span></h2>
-        <textarea id="bRemarks" maxlength="500" placeholder="Added to everyone selected" aria-label="Remarks for the group" aria-describedby="bRc"></textarea>
-        <p class="count" id="bRc">0 / 500 characters</p>
-      </section>
-      <div class="err hide" id="bulkErr"></div>
       <div class="action">
         <button type="button" class="next" id="bulkHint"></button>
+        <button type="button" class="btn" data-next="bulk">Next</button>
         <button class="btn" type="submit" id="submitBulk">Submit hours</button>
       </div>
     </form>
@@ -207,64 +194,59 @@
   <h1 id="t-bulkok">Hours logged</h1>
   <p id="bulkOkText"></p>
   <div class="facts-list" id="bulkOkList" style="border-bottom:0"></div>
-  <div class="stack"><button class="btn" data-go="home">Done</button><button class="btn ghost" data-go="bulk">Log another project</button><button class="btn ghost" id="bulkRecords">See records by project</button></div>
+  <div class="stack"><button class="btn" data-go="home">Done</button><button class="btn ghost" data-go="bulk">Log another project</button></div>
 </section>
 
-<!-- DAILY UPDATE -->
-<section class="screen" id="s-update" aria-labelledby="t-update">
-  <header class="slab formhead">
-    <div class="bar"><button class="back" data-go="home" aria-label="Back to the day"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="t-update">Daily site update</h1></div>
-    <div class="sub" id="uBy"></div>
+<!-- DAILY UPDATE: matches the WhatsApp daily report -->
+<section class="screen wizard" id="s-update" aria-labelledby="t-update">
+  <header class="slab wiz">
+    <div class="bar"><button type="button" class="back" data-back="upd" aria-label="Back one step"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span class="kick" id="t-update">Site update</span><button type="button" class="back" data-go="home" aria-label="Close and go to the first screen"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="steps" id="uQSteps" aria-hidden="true"></div>
+    <h1 id="uQ" aria-live="polite"></h1>
+    <p class="sub" id="uBy"></p>
   </header>
   <main>
     <div class="draft hide" id="updDraft"></div>
     <form id="updForm" novalidate>
-      <section class="sec" id="uShiftSec">
-        <h2>Shift and job</h2>
+      <section data-in="day">
+        <div class="seg big field" id="shift" role="group" aria-label="Shift"></div>
         <div class="field"><label for="uDate">Date</label><input type="date" id="uDate"></div>
-        <div class="field seg" id="shift" role="group" aria-label="Shift"></div>
+        <details class="note"><summary>Earlier updates</summary>
+          <div id="recentUpd"></div>
+          <button type="button" class="link hide" id="moreUpd">Show all</button>
+        </details>
+      </section>
+      <section data-in="site">
         <div class="field"><label for="uSite">Site</label><input type="text" id="uSite" maxlength="120" placeholder="Al Bahr Towers, Abu Dhabi" autocomplete="off"></div>
-        <div class="field"><label for="uJob">Job no</label><input type="text" id="uJob" maxlength="40" placeholder="B1 AS 2072" autocomplete="off" autocapitalize="characters"></div>
-        <div class="two">
-          <div><label for="uPlanned">Planned duration</label><input type="text" id="uPlanned" maxlength="40" placeholder="LS or 30 days"></div>
-          <div><label for="uDays">Current duration</label><input type="number" id="uDays" inputmode="numeric" min="0" step="1" placeholder="Days"></div>
+        <div class="field"><label for="uJob">Job number</label><input type="text" id="uJob" maxlength="40" placeholder="B1 AS 2072" autocomplete="off" autocapitalize="characters"></div>
+        <div class="two field">
+          <div><label for="uPlanned">Planned days</label><input type="text" id="uPlanned" maxlength="40" placeholder="LS or 30 days"></div>
+          <div><label for="uDays">Days so far</label><input type="number" id="uDays" inputmode="numeric" min="0" step="1" placeholder="0"></div>
         </div>
-        <p class="hint gap hide" id="jobHint"></p>
+        <p class="hint hide" id="jobHint"></p>
       </section>
-      <section class="sec">
-        <h2>Times on site</h2>
-        <div class="span times"><label class="tile"><small>Reached site</small><b></b><input type="time" id="uReach" step="300"></label><label class="tile"><small>First drop</small><b></b><input type="time" id="uDrop" step="300"></label><label class="tile"><small>Left site</small><b></b><input type="time" id="uLeave" step="300"></label></div>
+      <section data-in="times">
+        <div class="stack rowtiles"><label class="tile"><small>Reached the site</small><b></b><input type="time" id="uReach" step="300"></label><label class="tile"><small>First drop started</small><b></b><input type="time" id="uDrop" step="300"></label><label class="tile"><small>Left the site</small><b></b><input type="time" id="uLeave" step="300"></label></div>
       </section>
-      <section class="sec" id="uCrewSec">
-        <h2>Manpower</h2>
-        <button type="button" class="chip hide" id="crewFromLogs" style="width:100%;margin-bottom:12px"></button>
+      <section data-in="crew" id="uCrewSec">
+        <button type="button" class="btn ghost hide" id="crewFromLogs"></button>
         <div class="split"><span class="put"><span>Level 3</span></span><span class="stepper"><button type="button" data-step="-1" aria-label="One fewer Level 3">−</button><input type="number" id="uL3" inputmode="numeric" min="0" step="1" placeholder="0" aria-label="Level 3"><button type="button" data-step="1" aria-label="One more Level 3">+</button></span></div><div class="split"><span class="put"><span>Level 2</span></span><span class="stepper"><button type="button" data-step="-1" aria-label="One fewer Level 2">−</button><input type="number" id="uL2" inputmode="numeric" min="0" step="1" placeholder="0" aria-label="Level 2"><button type="button" data-step="1" aria-label="One more Level 2">+</button></span></div><div class="split"><span class="put"><span>Level 1</span></span><span class="stepper"><button type="button" data-step="-1" aria-label="One fewer Level 1">−</button><input type="number" id="uL1" inputmode="numeric" min="0" step="1" placeholder="0" aria-label="Level 1"><button type="button" data-step="1" aria-label="One more Level 1">+</button></span></div>
-        <div class="dur" style="border-top:1.5px solid var(--ink);margin:0;padding:12px 0 18px"><span>Total crew</span><strong id="crewTotal">0</strong></div>
-        <label for="uMandays">Total mandays this month</label><input type="number" id="uMandays" inputmode="numeric" min="0" step="1" placeholder="0"><p class="hint" id="mdHint" style="margin-top:6px"></p>
+        <p class="dur"><span>Total crew</span><strong id="crewTotal">0</strong></p>
+        <div class="field"><label for="uMandays">Total mandays this month</label><input type="number" id="uMandays" inputmode="numeric" min="0" step="1" placeholder="0"><p class="hint" id="mdHint"></p></div>
       </section>
-      <section class="sec" id="uProgSec">
-        <h2>Today's progress</h2>
-        <div class="field"><label for="uProgress">What was done today</label><textarea id="uProgress" maxlength="1500" placeholder="Tawazun car park ramp mesh wash down and cleaning 100% completed."></textarea></div>
-        <label for="uRemarks">Housekeeping and remarks <span class="hint">Optional</span></label><textarea id="uRemarks" maxlength="500"></textarea>
-        <button type="button" class="link" id="addHk">Add "Good housekeeping at the work area."</button>
+      <section data-in="done">
+        <div class="field"><textarea id="uProgress" maxlength="1500" style="min-height:140px" placeholder="Car park ramp cleaning 100% completed." aria-label="What was done today"></textarea></div>
+        <div class="field"><label for="uRemarks">Housekeeping and notes</label><textarea id="uRemarks" maxlength="500" style="min-height:64px"></textarea>
+        <button type="button" class="btn ghost small" id="addHk" style="margin-top:8px">Good housekeeping ✓</button></div>
+        <div class="field"><label for="uPhotos">Photos</label><input type="file" id="uPhotos" accept="image/*" multiple><p class="hint" id="photoNote" style="margin-top:6px"></p></div>
+        <div class="err hide" id="updErr"></div>
       </section>
-      <section class="sec">
-        <h2>Site photos <span class="hint">Optional</span></h2>
-        <input type="file" id="uPhotos" accept="image/*" multiple aria-label="Site photos">
-        <p class="hint gap" id="photoNote">Photos are not kept in the app. Share them right after you save.</p>
-      </section>
-      <div class="err hide" id="updErr"></div>
       <div class="action">
         <button type="button" class="next" id="updHint"></button>
-        <button class="btn" type="submit" id="sendUpd">Save and get WhatsApp message</button>
-        <button class="btn ghost small hide" style="width:100%" type="button" id="cancelUpd">Cancel correction</button>
+        <button type="button" class="btn" data-next="upd">Next</button>
+        <button class="btn" type="submit" id="sendUpd">Save and send</button>
       </div>
     </form>
-    <section class="sec">
-      <h2>Your site updates</h2>
-      <div id="recentUpd"></div>
-      <button type="button" class="link hide" id="moreUpd">Show all</button>
-    </section>
   </main>
 </section>
 
@@ -279,17 +261,19 @@
 
 <!-- RECORDS -->
 <section class="screen" id="s-records" aria-labelledby="t-records">
-  <header class="slab">
-    <h1 id="t-records">Records</h1>
-    <div class="seg" style="margin-top:14px" role="group" aria-label="Group by"><button id="byEmp" aria-pressed="true">Employee</button><button id="byPrj" aria-pressed="false">Project</button><button id="byDay" aria-pressed="false">Day</button></div>
-  </header>
+  <header class="slab"><h1 id="t-records">Records</h1></header>
   <main>
-    <div class="sec" style="padding:18px 0"><button class="btn" id="sendOffice">Send to the office</button><p class="hint" id="sendHint" style="margin-top:8px"></p></div>
-    <div class="two" id="recTools"><select id="month" aria-label="Month"></select><input type="text" id="recSearch" placeholder="Search" aria-label="Search entries" autocomplete="off"></div>
+    <div class="send"><button class="btn" id="sendOffice">Send to the office</button><p class="hint" id="sendHint"></p></div>
+    <details class="note" id="recMore"><summary>Search, reports and Excel</summary>
+      <div class="stack">
+        <div class="seg" role="group" aria-label="Group by"><button type="button" id="byDay">Day</button><button type="button" id="byEmp">Person</button><button type="button" id="byPrj">Project</button></div>
+        <div class="two" id="recTools"><select id="month" aria-label="Month"></select><input type="text" id="recSearch" placeholder="Search" aria-label="Search entries" autocomplete="off"></div>
+        <button type="button" class="btn ghost" id="exportXlsx">Excel timesheet</button><button type="button" class="btn ghost" id="exportCsv">All hours as CSV</button>
+      </div>
+      <div class="hide" id="irata"><div class="h2"><span>IRATA hours</span><select id="quarter" aria-label="Quarter"></select></div><div class="rows" id="irataRows"></div></div>
+    </details>
     <div id="recList"></div>
     <details class="gone hide" id="removed"><summary id="removedSum"></summary><div id="removedList"></div></details>
-    <section class="sec hide" id="irata" style="border-top:1.5px solid var(--ink);margin-top:20px"><div class="h2"><span>IRATA hours</span><select id="quarter" aria-label="Quarter"></select></div><div class="rows" id="irataRows"></div></section>
-    <div class="stack gap"><button class="btn ghost" id="exportXlsx">Excel timesheet</button><button class="btn ghost" id="exportCsv">All hours as CSV</button></div>
   </main>
 </section>
 
@@ -301,59 +285,82 @@
   <main>
     <div id="setupMsg"></div>
     <section class="sec apart" data-signed><div><strong id="sWho" style="font-weight:600;font-size:21px;display:block;line-height:1.2"></strong><span class="hint" id="sSub"></span></div><button type="button" class="btn ghost small" id="signOut">Sign out</button></section>
-    <section class="sec">
-      <h2>Company lists</h2>
+    <details class="note setrow" id="lookRow"><summary>Color and dark mode</summary>
+      <div class="seg big" id="lookMode" role="group" aria-label="Light or dark"></div>
+      <div class="swatches" id="lookColour" role="group" aria-label="Color"></div>
+    </details>
+    <details class="note setrow"><summary>Company lists</summary>
       <p id="listNow" style="margin:0 0 6px"></p>
       <p class="hint" style="margin:0 0 14px">Load your employees, projects and supervisors from one Excel file. The names stay on this phone and are never published with the app.</p>
       <div class="stack"><button type="button" class="btn" id="pickLists">Load an Excel or CSV file</button><button type="button" class="btn ghost" id="template">Download the template</button><button type="button" class="link hide" id="dropLists">Go back to the sample lists</button></div>
       <input type="file" id="listFile" class="hide" accept=".xlsx,.csv" aria-label="Company lists file">
-    </section>
-    <section class="sec" data-signed>
-      <h2>Backup</h2>
+    </details>
+    <details class="note setrow" data-signed><summary>Backup</summary>
       <p class="hint" style="margin:0 0 14px">Your entries exist only on this phone until you send them. Keep a copy somewhere safe, such as your email. The file is not encrypted.</p>
       <div class="two"><button type="button" class="btn ghost" id="backup">Save a backup</button><button type="button" class="btn ghost" id="pickBackup">Restore</button></div>
       <input type="file" id="backupFile" class="hide" accept=".txt,.json,text/plain" aria-label="Backup file">
-    </section>
-    <form class="sec" id="pwForm" data-signed novalidate>
-      <h2>Change your password</h2>
-      <div class="field"><label for="oldPw">Current password</label><input type="password" id="oldPw" autocomplete="current-password"></div>
-      <div class="field"><label for="newPw">New password <span class="hint" id="newPwHint">At least 10 characters</span></label><input type="password" id="newPw" autocomplete="new-password" aria-describedby="newPwHint"></div>
-      <div class="field"><label for="newPw2">New password again</label><input type="password" id="newPw2" autocomplete="new-password"></div>
-      <div class="field hide" id="pwCodeRow"><label for="pwCode">6 numbers from your authenticator app</label><input type="text" class="code" id="pwCode" inputmode="numeric" autocomplete="off" maxlength="12"></div>
-      <button class="btn ghost" type="submit">Change password</button>
-    </form>
-    <section class="sec" data-signed>
-      <h2>Authenticator app</h2>
-      <p id="authNow" style="margin:0 0 14px"></p>
-      <button type="button" class="btn ghost" id="authOpen" data-go="auth"></button>
-    </section>
-    <section class="sec">
-      <h2>App version</h2>
-      <p style="margin:0 0 14px"><span class="ver">Version 0.9 (demo)</span></p>
+    </details>
+    <button type="button" class="setlink" data-signed data-go="auth"><span>Authenticator app</span><span class="hint" id="authNow"></span></button>
+    <details class="note setrow"><summary>App version</summary>
+      <p style="margin:0 0 14px"><span class="ver">Version 1.1 (demo)</span></p>
       <button type="button" class="btn ghost" id="checkUpdate">Check for an update</button>
-    </section>
-    <section class="sec">
-      <h2>For the office</h2>
+    </details>
+    <details class="note setrow"><summary>For the office</summary>
       <p class="hint">Operations and accounts can combine the files supervisors send on the <a href="office.html" style="color:var(--link)">office page</a>. It works best on a computer.</p>
-    </section>
-    <section class="sec" data-signed>
-      <h2>Clear this phone</h2>
+    </details>
+    <button type="button" class="setlink" data-go="pass" data-signed><span>Change password</span><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+    <details class="note setrow" data-signed><summary>Clear this phone</summary>
       <button type="button" class="btn ghost danger" id="clearAll">Clear all data</button>
       <div class="hide gap" id="clearConfirm"><p style="margin:0 0 12px">Delete every hour entry, site update, list and password on this phone? Anything not sent or backed up is lost.</p><div class="field"><label for="clearPw">Your password</label><input type="password" id="clearPw" autocomplete="current-password"></div><div class="two"><button type="button" class="btn danger" id="clearYes">Delete</button><button type="button" class="btn ghost" id="clearNo">Keep</button></div></div>
-    </section>
+    </details>
   </main>
 </section>
 
 <!-- AUTHENTICATOR: one step at a time, drawn by app.js -->
-<section class="screen" id="s-auth" aria-labelledby="t-auth">
-  <header class="slab formhead">
-    <div class="bar"><button class="back" data-go="setup" aria-label="Back to Settings"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="t-auth">Authenticator app</h1></div>
+<section class="screen wizard" id="s-auth" aria-labelledby="t-auth">
+  <header class="slab wiz">
+    <div class="bar"><button type="button" class="back" id="auBack" aria-label="Back one step"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span class="kick" id="t-auth">Authenticator app</span><button type="button" class="back" data-go="setup" aria-label="Close and go to Settings"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="steps" id="auSteps" aria-hidden="true"></div>
+    <h1 id="auTitle" tabindex="-1" aria-live="polite"></h1>
+    <p class="sub" id="auBy"></p>
   </header>
-  <main><form class="sec" id="authForm" novalidate></form></main>
+  <main><form id="authForm" novalidate></form></main>
+</section>
+
+<!-- CHANGE PASSWORD: its own screen, one step at a time -->
+<section class="screen wizard" id="s-pass" aria-labelledby="t-pass">
+  <header class="slab wiz">
+    <div class="bar"><button type="button" class="back" data-back="pass" aria-label="Back one step"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span class="kick" id="t-pass">Change password</span><button type="button" class="back" data-go="setup" aria-label="Close and go to Settings"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="steps" id="pQSteps" aria-hidden="true"></div>
+    <h1 id="pQ" aria-live="polite"></h1>
+    <p class="sub" id="pBy"></p>
+  </header>
+  <main>
+    <form id="passForm" novalidate>
+      <input type="text" class="hide" id="passUser" autocomplete="username" aria-hidden="true" tabindex="-1">
+      <section data-in="old"><input type="password" id="oldPw" aria-label="Password you use now" autocomplete="current-password"></section>
+      <section data-in="code"><input type="text" class="code" id="passCode" aria-label="6 numbers from your authenticator app" inputmode="numeric" autocomplete="one-time-code" maxlength="12"></section>
+      <section data-in="new"><input type="password" id="newPw" aria-label="New password" autocomplete="new-password"></section>
+      <section data-in="again"><input type="password" id="newPw2" aria-label="New password again" autocomplete="new-password"></section>
+      <label class="check gap" data-in="old new again"><input type="checkbox" id="passShow"> Show what I type</label>
+      <div class="err hide" id="passErr" role="alert"></div>
+      <div class="action">
+        <button type="button" class="next" id="passHint"></button>
+        <button type="button" class="btn" data-next="pass">Next</button>
+        <button class="btn" type="submit" id="passSave">Change password</button>
+      </div>
+    </form>
+  </main>
+</section>
+<section class="screen done" id="s-passok" aria-labelledby="t-passok">
+  <svg class="tick" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="6" aria-hidden="true"><path d="M7 25l12 12L42 12"/></svg>
+  <h1 id="t-passok">Password changed</h1>
+  <p style="margin-bottom:26px" id="passokText"></p>
+  <button class="btn" data-go="home">Done</button>
 </section>
 
 <nav class="tabbar hide" id="tabbar" aria-label="Main"><div>
-  <button data-go="home"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 5v14M21 5v14"/><path d="M6 8h10M9 12h9M6 16h7" stroke-width="3"/></svg>Today</button>
+  <button data-go="home"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5.500v-6h-5v6H4z"/></svg>Home</button>
   <button data-go="records"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 3h14v18H5zM9 3v18M12.5 8H16M12.5 12H16"/></svg>Records</button>
   <button data-go="setup"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/></svg>Settings</button>
 </div></nav>
@@ -366,9 +373,9 @@
 </div></div>
 <div class="toast hide" id="toast" role="status"></div>
 
-<script src="shared.js?v=0.9" defer></script>
-<script src="vendor/qrcode.js?v=0.9" defer></script>
-<script src="authenticator.js?v=0.9" defer></script>
-<script src="app.js?v=0.9" defer></script>
+<script src="shared.js?v=1.1" defer></script>
+<script src="vendor/qrcode.js?v=1.1" defer></script>
+<script src="authenticator.js?v=1.1" defer></script>
+<script src="app.js?v=1.1" defer></script>
 </body>
 </html>

@@ -16,9 +16,9 @@ const round2 = (h) => Math.round(h * 100) / 100;
 // Older entries stored rope + nonrope + ot, with no onshore/offshore, so they stay uncategorised.
 const CATS = [
   { k: 'onRope', label: 'Onshore on rope', csv: 'Onshore On Ropes' },
-  { k: 'onOther', label: 'Onshore other', csv: 'Onshore Other' },
+  { k: 'onOther', label: 'Onshore not on rope', csv: 'Onshore Other' },
   { k: 'offRope', label: 'Offshore on rope', csv: 'Offshore On Ropes' },
-  { k: 'offOther', label: 'Offshore other', csv: 'Offshore Other' },
+  { k: 'offOther', label: 'Offshore not on rope', csv: 'Offshore Other' },
   { k: 'training', label: 'Training', csv: 'Training' }
 ];
 const LEVELS = ['Manager', 'L3', 'L2', 'L1', 'Other'];
