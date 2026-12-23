@@ -1,5 +1,5 @@
 // End-to-end checks in Chromium at phone size (demo data only). Needs Playwright.
-// Run: node tests/test-browser.js <repoDir> [screenshotDir]
+// Run: node tests/test-browser.js <repoDir> [screenshotDir] [group,group]
 const http = require('http'), fs = require('fs'), path = require('path');
 const { chromium, devices } = require('playwright');
 const dir = path.resolve(process.argv[2]), shots = process.argv[3];
@@ -33,7 +33,9 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, name + '.png'), fullPage: true }); };
   const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   const file = async (page, click) => { const [d] = await Promise.all([page.waitForEvent('download'), click()]); return { name: d.suggestedFilename(), path: await d.path() }; };
-  const home = async (page) => { await page.evaluate("document.querySelector('.screen.on [data-go=home]').click()"); await page.waitForTimeout(550); };
+  const home = async (page) => { await page.evaluate("document.querySelector('.screen.on [data-go=home], #tabbar [data-go=home]').click()"); await page.waitForTimeout(550); };
+  const tab = async (page, name) => { await page.click('#tabbar [data-go=' + name + ']'); await page.waitForTimeout(550); };
+  const open = async (page, id) => { if (!await page.locator('.screen.on [data-entry="' + id + '"]').first().evaluate((d) => d.open)) await page.locator('.screen.on [data-entry="' + id + '"] summary').first().click(); };
 
   async function correcting() {
     const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', -1), entry('b', 'EMP-1121', -1), entry('c', 'EMP-1215', -1, { onRope: 5, onOther: 0, ot: 0, end: at(-1, 12).toISOString() })] });
@@ -54,8 +56,8 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     ok('double logging blocked in the single form', /Already logged/.test(await p.textContent('#clash')) && await p.isDisabled('#submitLog'));
     await p.click('[data-when=yest]'); await p.click('[data-when=night]');
     ok('night shortcut ends the next day', (await p.inputValue('#start')).endsWith('T19:00') && (await p.inputValue('#end')).endsWith('T05:00') && (await p.inputValue('#end')).slice(0, 10) > (await p.inputValue('#start')).slice(0, 10));
-    await p.fill('#onRope', '6'); await p.click('#fill [data-fill=onOther]');
-    ok('fill puts the missing hours in one category', await p.inputValue('#onOther') === '4' && !(await p.isVisible('#fill button')));
+    await p.fill('#onRope', '6'); await p.click('#split [data-fill=onOther]');
+    ok('fill puts the missing hours in one category', await p.inputValue('#onOther') === '4' && await p.isDisabled('#split [data-fill=onOther]'));
     await p.fill('#start', '2099-01-01T07:00'); await p.fill('#end', '2099-01-01T17:00');
     ok('a start after today is blocked', /not after today/.test(await p.textContent('#submitHint')));
     await p.fill('#remarks', 'half typed'); await p.reload(); await p.waitForTimeout(550); await p.click('[data-go=log]'); await p.waitForTimeout(550);
@@ -64,18 +66,19 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await p.click('#logDraft [data-fresh]');
     ok('start over clears it', await p.inputValue('#remarks') === '' && await p.isVisible('#q') && await p.evaluate(() => !JSON.parse(localStorage.getItem('al.drafts'))['SUP-07'].log));
     await p.fill('#q', 'Priya'); await p.click('#results [data-emp]'); await p.fill('#remarks', 'other draft');
-    await home(p); await p.click('[data-go=records]'); await p.waitForTimeout(550);
-    await p.click('[data-act=edit][data-id=a]'); await p.waitForTimeout(550);
+    await home(p); await tab(p, 'records'); await open(p, 'a');
+    await p.click('#recList [data-act=edit][data-id=a]'); await p.waitForTimeout(550);
     ok('correction opens with the saved values', await p.textContent('#t-log') === 'Correct entry' && await p.inputValue('#onRope') === '8' && await p.inputValue('#project') === 'P-24031' && !(await p.isDisabled('#submitLog')), await p.textContent('#submitHint'));
     await p.fill('#onRope', '7'); await p.fill('#onOther', '3'); await p.click('#submitLog'); await p.waitForTimeout(550);
     let a = (await logs(p)).find((l) => l.id === 'a');
     ok('correction replaces the entry and keeps the old values', a.onRope === 7 && a.was.length === 1 && a.was[0].onRope === 8 && !!a.changed && (await logs(p)).length === 6);
     await home(p); await p.click('[data-go=log]'); await p.waitForTimeout(550);
     ok('a correction does not disturb the unfinished entry', await p.inputValue('#remarks') === 'other draft' && await p.textContent('#t-log') === 'Log hours');
-    await home(p); await p.click('[data-go=records]'); await p.waitForTimeout(550);
-    await p.click('[data-act=remove][data-id=b]'); await p.fill('#why', '<b>twice</b>'); await p.click('[data-act=void]');
+    await home(p); await tab(p, 'records'); await open(p, 'b');
+    await p.click('#recList [data-act=remove][data-id=b]'); ok('removing asks in a panel first', await p.evaluate(() => document.getElementById('sheet').open)); await p.fill('#why', '<b>twice</b>'); await p.click('[data-act=void]');
     ok('removed entry leaves the list and is kept with its reason', await p.locator('#recList [data-id=b]').count() === 0 && (await logs(p)).find((l) => l.id === 'b').void.why === '<b>twice</b>' && await p.locator('#removedList b').count() === 0);
-    await p.click('#removedSum'); await p.click('[data-act=restore]');
+    await p.click('#removedSum'); await open(p, 'b'); await p.click('[data-act=restore]');
+    await p.waitForTimeout(100);
     ok('removed entry can be put back', await p.locator('#recList [data-id=b]').count() > 0 && !(await logs(p)).find((l) => l.id === 'b').void);
     await p.click('#byDay'); ok('records group by day', await p.locator('#recList h3').count() === (at(-1, 7).getMonth() === at(0, 7).getMonth() ? 2 : 1));
     await p.fill('#recSearch', 'okafor'); ok('search narrows records', !/Ahmed/.test(await p.textContent('#recList')) && /John Okafor/.test(await p.textContent('#recList')));
@@ -114,7 +117,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     ok('unknown project is refused and nothing changes', /not in the project list: P-9/.test(await csv('Employee ID,Name,Projects\nZ1,Z,P-9')) && await p.evaluate(() => JSON.parse(localStorage.getItem('al.lists')).emp.length) === 3);
     ok('missing name is reported by row', /employees row 3 needs an ID and a name/.test(await csv('Employee ID,Name\nZ1,Z\nZ2,')), await p.textContent('#setupMsg'));
     ok('file without headings is explained', /No list was found/.test(await csv('a,b\n1,2')));
-    await p.evaluate("go('bulk')"); await p.waitForTimeout(550); await p.selectOption('#bProject', 'P-24022');
+    await p.evaluate("go('bulk')"); await p.waitForTimeout(550); await p.click('[data-opt=bProject][data-v="P-24022"]');
     ok('someone with no projects can go on any project, names shown as text', await p.locator('#bList [data-row]').count() === 2 && await p.locator('#bList img').count() === 0);
     await p.context().close();
   }
@@ -122,7 +125,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   let office = null;
   async function sending() {
     const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('b', 'EMP-1121', 0, { void: { at: at(0, 1).toISOString(), why: 'x' }, changed: at(0, 1).toISOString() }), entry('n', 'EMP-1215', 0, { remarks: '=1+1', project: 'P-24052', client: 'C-3260' })] });
-    await p.click('[data-go=records]'); await p.waitForTimeout(550);
+    await tab(p, 'records');
     const f = await file(p, () => p.click('#sendOffice')); office = fs.readFileSync(f.path, 'utf8');
     ok('office file holds names and removed entries', /^anchorlog-office-SUP-07-.*\.txt$/.test(f.name) && JSON.parse(office).logs.length === 3 && JSON.parse(office).logs[0].empName === 'Ahmed Hassan');
     ok('nothing left to send afterwards', /Everything has been sent/.test(await p.textContent('#sendHint')));
@@ -176,9 +179,80 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
 
   async function dark() {
     const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('b', 'EMP-1121', -1)] }, { colorScheme: 'dark' });
-    for (const s of ['home', 'log', 'records', 'setup']) { await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(500); await shot(p, 'dark-' + s); }
-    ok('dark theme applies', await p.evaluate(() => getComputedStyle(document.body).backgroundColor) === 'rgb(14, 22, 33)');
+    for (const s of ['home', 'log', 'bulk', 'update', 'records', 'setup']) { await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(500); await shot(p, 'dark-' + s); }
+    ok('dark theme applies', await p.evaluate(() => getComputedStyle(document.body).backgroundColor) === 'rgb(20, 21, 18)');
     await p.context().close();
+  }
+
+  // The first screen, the controls and the messages.
+  async function controls() {
+    const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('n', 'EMP-1121', -1, { start: at(-1, 19).toISOString(), end: at(0, 5).toISOString() })] });
+    ok('first screen shows today\'s crew', await p.textContent('#dayTotal') === '1 person, 10 h' && await p.locator('#crew details').count() === 1);
+    const bar = () => p.locator('#crew .track').first().evaluate((t) => { const a = t.getBoundingClientRect(), r = t.querySelector('.ropewrap').getBoundingClientRect(); return [(r.left - a.left) / a.width, (r.right - a.left) / a.width].map((x) => Math.round(x * 1000) / 1000).join(); });
+    ok('a 07:00 to 17:00 shift sits at the right place on the clock', await bar() === [1 / 12, 11 / 12].map((x) => Math.round(x * 1000) / 1000).join(), await bar());
+    await p.click('[data-day="' + key(at(-1, 1)) + '"]');
+    ok('tapping another day shows that day', /John Okafor/.test(await p.textContent('#crew')) && !/Ahmed/.test(await p.textContent('#crew')) && await p.locator('#week [aria-pressed=true]').count() === 1);
+    ok('a night shift stays inside the clock', (await bar()).split(',').every((x) => +x >= 0 && +x <= 1), await bar());
+    await p.click('.dock [data-go=log]'); await p.waitForTimeout(550);
+    ok('a new form starts on the day being looked at', (await p.inputValue('#start')).startsWith(key(at(-1, 1))));
+    await p.locator('.action').first().click({ position: { x: 180, y: 70 } }); await p.waitForTimeout(500);
+    ok('tapping a greyed-out submit points at what is missing', await p.locator('#sPerson.flash').count() === 1 && /Next: choose an employee/.test(await p.textContent('#submitHint')));
+    await p.fill('#q', 'priya'); await p.click('#results [data-emp]');
+    await p.click('[data-when=today]'); await p.fill('#start', key(at(0, 1)) + 'T07:00'); await p.fill('#end', key(at(0, 1)) + 'T09:30');
+    ok('big times follow the picker', /07:00/.test(await p.textContent('#sTime .tile:first-child b')) && await p.textContent('#durLabel') === '2.5 h');
+    const plus = '#split .stepper:has(#onRope) [data-step="1"]'; await p.click(plus); await p.click(plus); await p.click(plus);
+    ok('plus stops on the exact total', await p.inputValue('#onRope') === '2.5' && /All 2.5 h/.test(await p.textContent('#bd')));
+    await p.click('#split .stepper:has(#onRope) [data-step="-1"]'); ok('minus takes an hour off', await p.inputValue('#onRope') === '1.5'); await p.click('#split [data-fill=training]');
+    ok('one client is filled in without asking', await p.inputValue('#project') === 'P-24022' && await p.locator('[data-opt=client]').count() === 2);
+    await p.click('[data-opt=client][data-v="C-3152"]'); ok('a chosen row folds the list and offers Change', await p.locator('[data-opt=client]').count() === 1 && /Change/.test(await p.textContent('#clientBox')));
+    await p.click('[data-opt=client]'); ok('Change opens the list again', await p.locator('[data-opt=client]').count() === 2); await p.click('[data-opt=client][data-v="C-3150"]');
+    // Storage full: the entry is not lost and nothing claims it was saved.
+    await p.evaluate(() => { const real = Storage.prototype.setItem; window.__real = real; Storage.prototype.setItem = function (k, v) { if (k === 'al.logs') throw new DOMException('full', 'QuotaExceededError'); return real.call(this, k, v); }; });
+    await p.click('#submitLog'); ok('a full phone gets the Not saved screen', await p.isVisible('#fault') && await p.textContent('#faultTitle') === 'Not saved' && (await logs(p)).length === 2);
+    await shot(p, 'error-storage');
+    await p.evaluate(() => { Storage.prototype.setItem = window.__real; }); await p.click('#faultMain');
+    ok('the form is still filled in afterwards', await p.inputValue('#training') === '1' && await p.isEnabled('#submitLog')); await p.click('#submitLog'); await p.waitForTimeout(300);
+    ok('trying again saves it', (await logs(p)).length === 3 && await p.isVisible('#s-logok') && /Priya Nair, 2.5 h/.test(await p.textContent('#logOkWho')));
+    await p.goBack(); await p.waitForTimeout(550); ok('the phone\'s back button returns to the first screen', await p.isVisible('#s-home'));
+    await p.click('.dock [data-go=bulk]'); await p.waitForTimeout(400); await p.goBack(); await p.waitForTimeout(550); ok('and works again after that', await p.isVisible('#s-home'));
+    await open(p, 'a'); await p.click('#crew [data-act=remove][data-id=a]'); await p.click('[data-why="Wrong person"]'); await p.click('[data-act=void]');
+    ok('removing works from the first screen, with a reason', (await logs(p)).find((l) => l.id === 'a').void.why === 'Wrong person' && await p.locator('#crew [data-entry=a]').count() === 0);
+    await p.click('#toast button'); ok('Undo puts it back', !(await logs(p)).find((l) => l.id === 'a').void && await p.locator('#crew [data-entry=a]').count() === 1);
+    await p.click('.dock [data-go=log]'); await p.waitForTimeout(400); await p.fill('#q', 'Ahmed'); await p.click('#results [data-emp]');
+    await p.click('#clash [data-see]'); await p.waitForTimeout(700); ok('an overlap links to the entry in the way', await p.isVisible('#s-records') && await p.locator('#recList [data-entry=a]').evaluate((d) => d.open));
+    await p.fill('#recSearch', 'zzz'); ok('an empty search says so', /Nothing matches "zzz"/.test(await p.textContent('#recList')));
+    await home(p); await p.context().setOffline(true); await p.waitForTimeout(100); ok('no signal is explained', await p.isVisible('#offline')); await p.context().setOffline(false); await p.waitForTimeout(100); ok('and clears', !(await p.isVisible('#offline')));
+    await p.context().close();
+  }
+
+  async function failures() {
+    const p = await phone({ 'al.session': null, 'al.passwords': { 'SUP-07': '00' } });
+    await p.fill('#supId', 'SUP-07'); for (let i = 0; i < 5; i++) { await p.fill('#pw', 'nope' + i); await p.click('#loginBtn'); await p.waitForTimeout(60); if (i === 3) ok('warns before the wait starts', /1 try left/.test(await p.textContent('#loginMsg'))); }
+    ok('the wait counts down on the button', await p.isDisabled('#loginBtn') && /Try again in 0:(30|29|28)/.test(await p.textContent('#loginBtn')), await p.textContent('#loginBtn'));
+    await p.fill('#supId', 'SUP-12'); await p.waitForTimeout(600); ok('another supervisor is not held up', await p.isEnabled('#loginBtn'));
+    await p.context().close();
+    const q = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0)] }), before = errors.length;
+    await q.evaluate(() => { setTimeout(() => { throw new Error('test crash'); }, 0); }); await q.waitForSelector('#fault:not(.hide)');
+    ok('a crash shows a screen with a way out', /Something went wrong/.test(await q.textContent('#faultTitle')) && await q.isVisible('#faultBackup')); await shot(q, 'error-crash');
+    errors.splice(before, errors.length, ...errors.slice(before).filter((e) => e !== 'test crash'));
+    await q.click('#faultMain'); await q.waitForTimeout(600); ok('reloading gets back to work', await q.isVisible('#s-home') && !(await q.isVisible('#fault')));
+    await q.context().close();
+  }
+
+  // Smallest and largest phones: nothing sticks out sideways and everything is big enough to tap.
+  async function sizes() {
+    for (const [w, h] of [[320, 568], [360, 740], [430, 932]]) {
+      const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('b', 'EMP-1121', 0, { offRope: 7, onRope: 1, onOther: 0, offOther: 1, training: 1 })] }, { viewport: { width: w, height: h } }); let wide = [], small = [];
+      for (const s of ['home', 'log', 'bulk', 'update', 'records', 'setup']) {
+        await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(350);
+        if (s === 'log') await p.evaluate(() => pickEmp('EMP-1230')); if (s === 'bulk') { await p.click('[data-opt=bProject][data-v="P-24031"]'); await p.click('#bAll'); await p.click('[data-pick="EMP-1215"]').catch(() => {}); }
+        if (!await noOverflow(p)) wide.push(s);
+        small.push(...await p.evaluate((n) => [...document.querySelectorAll('.screen.on button, .screen.on select, .screen.on input:not([type=checkbox]), #tabbar button')].filter((b) => { const r = b.getBoundingClientRect(); return r.width && (r.height < 36 || r.width < 36); }).map((b) => n + ':' + (b.id || b.textContent.trim())), s));
+        await shot(p, w + '-' + s);
+      }
+      ok('fits a ' + w + ' px wide phone', !wide.length, wide.join()); ok('nothing is too small to tap at ' + w + ' px', !small.length, small.join());
+      await p.context().close();
+    }
   }
 
   async function updates() {
@@ -204,8 +278,9 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   }
 
   const run = async (fn) => { try { await fn(); } catch (e) { ok(fn.name + ' finished', false, e.message.split('\n').slice(0, 3).join(' ')); } };
-  await Promise.all([correcting, reports, lists, sending, account, dark].map(run));
-  await run(updates); // on its own: it changes what the server sends
+  const only = (process.argv[4] || '').split(',').filter(Boolean), pick = (fn) => !only.length || only.includes(fn.name); // optional: names of the groups to run
+  await Promise.all([correcting, reports, lists, sending, account, dark, controls, failures, sizes].filter(pick).map(run));
+  if (pick(updates)) await run(updates); // on its own: it changes what the server sends
   ok('no page errors', !errors.length, errors.join(' | '));
   console.log(`\n${pass} passed, ${fail} failed`);
   await browser.close(); server.close(); process.exit(fail ? 1 : 0);

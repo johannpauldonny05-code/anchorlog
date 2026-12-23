@@ -133,7 +133,7 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
   // ---- 8. Hour cap: a shift over 24 h cannot be submitted ----
   w = await boot({ 'al.session': JSON.stringify({ id: 'SUP-07', exp: Date.now() + 3600000 }) });
   w.eval("go('log')"); await sleep(30);
-  w.eval("sel='EMP-1042'; document.getElementById('project').innerHTML='<option value=\"P-24017\">P-24017</option>'; document.getElementById('project').value='P-24017'; fillClients(); document.getElementById('start').value='2026-12-01T00:00'; document.getElementById('end').value='2026-12-03T00:00'; document.getElementById('onRope').value=48; renderLog();");
+  w.eval("pickEmp('EMP-1042'); document.getElementById('project').value='P-24017'; fillClients(); document.getElementById('start').value='2026-12-01T00:00'; document.getElementById('end').value='2026-12-03T00:00'; document.getElementById('onRope').value=48; renderLog();");
   ok('shift over 24 h blocked', /under 24 hours/.test($(w, 'submitHint').textContent), $(w, 'submitHint').textContent);
   w.close();
 
@@ -179,7 +179,7 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
     w2.eval("go('update')"); await sleep(30);
     const set = (id, v) => { $(w2, id).value = v; $(w2, id).dispatchEvent(new w2.Event('input', { bubbles: true })); };
     ok('update prefills today\'s date', /^\d{4}-\d{2}-\d{2}$/.test($(w2, 'uDate').value));
-    set('uDate', '2026-12-13'); w2.document.querySelector('.chip[data-k=shift][data-v=Day]').click();
+    set('uDate', '2026-12-13'); w2.document.querySelector('[data-k=shift][data-v=Day]').click();
     set('uSite', 'Al Bahr towers, Abu Dhabi'); set('uJob', 'B1 AS 2072'); set('uPlanned', 'LS'); set('uDays', '10');
     set('uReach', '04:45'); set('uDrop', '07:00'); set('uLeave', '14:50');
     set('uL3', '1'); set('uL2', '6'); set('uL1', '2');
