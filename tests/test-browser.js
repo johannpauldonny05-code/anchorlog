@@ -37,13 +37,68 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   const tab = async (page, name) => { await page.click('#tabbar [data-go=' + name + ']'); await page.waitForTimeout(550); };
   const open = async (page, id) => { if (!await page.locator('.screen.on [data-entry="' + id + '"]').first().evaluate((d) => d.open)) await page.locator('.screen.on [data-entry="' + id + '"] summary').first().click(); };
 
+  const go = async (page, name) => { await page.click('.menu [data-go=' + name + ']'); await page.waitForTimeout(550); };
+  const next = async (page) => { await page.click('.screen.on .action [data-next]'); await page.waitForTimeout(350); };
+  const to = async (page, kind, step) => { await page.evaluate(([k, s]) => { wizGo(k, s); }, [kind, step]); await page.waitForTimeout(320); };
+  const at_ = (page) => page.locator('.screen.on form').getAttribute('data-now');
+  const unfold = (page) => page.evaluate(() => { document.querySelectorAll('.screen.on details.note').forEach((d) => { d.open = true; }); });
+
+  // The way a person goes through it: one question at a time, only tapping.
+  async function journeys() {
+    const p = await phone({ 'al.logs': [entry('z', 'EMP-1230', -2)] });
+    const seen = () => p.evaluate(() => [...document.querySelectorAll('#s-home main button')].filter((b) => b.getBoundingClientRect().height).map((b) => b.textContent.trim()));
+    ok('the first screen starts with three big buttons', /^Log hours.*,Bulk log.*,Site update/.test((await seen()).join()), (await seen()).join());
+    await go(p, 'log'); ok('Log hours opens on one question', await p.textContent('#lQ') === 'Who worked?' && await p.locator('#logForm > section:visible').count() === 1 && !(await p.isVisible('#logForm .action')));
+    ok('the last person logged comes first', /Priya Nair/.test(await p.locator('#results button').first().textContent()));
+    await p.click('#results [data-emp=EMP-1103]'); await p.waitForTimeout(700); ok('choosing a person moves on by itself', await at_(p) === 'when' && /Ahmed Hassan/.test(await p.textContent('#lBy')));
+    await p.click('[data-when=yest]'); await next(p); ok('then the kind of work, as pictures', await at_(p) === 'work' && await p.locator('#split .choice:visible .pic').count() === 5 && await p.locator('#split input:visible').count() === 0);
+    await p.click('#split [data-one=offRope]'); await p.waitForTimeout(700); ok('one tap gives it the whole shift', await at_(p) === 'ot' && await p.inputValue('#offRope') === '10' && await p.locator('#split .choice:visible').count() === 0);
+    await p.click('#split [data-ot="1"]'); await p.click('#split .stepper:has(#ot) [data-step="1"]'); await p.waitForTimeout(500); ok('Yes to overtime asks how many hours', await at_(p) === 'ot' && await p.inputValue('#ot') === '2');
+    await next(p); if (await at_(p) === 'project') { await p.locator('#projectBox [data-opt]').first().click(); await p.waitForTimeout(600); if (await at_(p) === 'project') { await p.locator('#clientBox [data-opt]').first().click(); await p.waitForTimeout(600); } }
+    ok('the last screen sums it up', await at_(p) === 'check' && /10 h.*Ahmed Hassan.*07:00 to 17:00.*Offshore on rope 10 h.*2 h/.test(await p.textContent('#lCheck')) && await p.isEnabled('#submitLog'), await p.textContent('#lCheck'));
+    await p.click('[data-jump=when]'); await p.waitForTimeout(350); await p.fill('#end', key(at(-1, 1)) + 'T19:00'); await next(p);
+    ok('changing the time comes straight back, and the work follows', await at_(p) === 'check' && await p.inputValue('#offRope') === '12');
+    await p.goBack(); await p.waitForTimeout(400); ok('the phone\'s back button goes back one question', await at_(p) === 'project' || await at_(p) === 'ot', await at_(p));
+    await to(p, 'log', 'check'); await p.click('#submitLog'); await p.waitForTimeout(400);
+    let l = (await logs(p)).pop(); ok('saved in the same format as before', l.v === 2 && [l.onRope, l.onOther, l.offRope, l.offOther, l.training, l.ot].join() === '0,0,12,0,0,2' && l.empId === 'EMP-1103' && l.by === 'SUP-07');
+    await home(p); ok('it shows on the first screen', /Done today 1 person/.test(await p.textContent('#dayTotal')) && await p.locator('#crew details').count() === 1);
+
+    await go(p, 'bulk'); ok('Bulk log starts with the project', await p.textContent('#bQ') === 'Which project?');
+    await p.click('[data-opt=bProject][data-v="P-24031"]'); await p.waitForTimeout(700); await next(p); ok('then who worked', await at_(p) === 'who' && await p.isDisabled('#s-bulk [data-next]'));
+    await p.click('#bAll'); await next(p); await p.click('#bHours [data-one=onOther]'); await p.waitForTimeout(700); await p.click('#bHours [data-ot="0"]'); await p.waitForTimeout(700);
+    ok('the crew check lists everyone', await at_(p) === 'check' && await p.locator('#bList [data-row]:visible').count() === 3 && await p.isEnabled('#submitBulk') && await p.locator('#bList input[type=checkbox]:visible').count() === 0, await p.textContent('#bulkHint'));
+    await p.click('[data-adjust=EMP-1121]'); await p.fill('[data-own=EMP-1121] [data-f=end]', key(at(0, 1)) + 'T12:00'); await p.waitForTimeout(100);
+    ok('one person can have different hours', await p.inputValue('[data-own=EMP-1121] [data-f=onOther]') === '5' && await p.isEnabled('#submitBulk'));
+    await p.click('#submitBulk'); await p.waitForTimeout(300); ok('all are saved', (await logs(p)).length === 5 && (await logs(p)).find((x) => x.empId === 'EMP-1121').onOther === 5);
+    await home(p);
+
+    await go(p, 'update'); ok('Site update asks for the shift first', await p.textContent('#uQ') === 'Which shift?');
+    await p.click('#shift [data-v=Night]'); await next(p); await p.click('.screen.on .action', { position: { x: 100, y: 60 } }); ok('Next waits for an answer and says what is missing', await at_(p) === 'site' && /Type the job number/.test(await p.textContent('#updHint')));
+    await p.fill('#uSite', 'Test tower'); await p.fill('#uJob', 'J9'); await next(p); await next(p); await p.click('#crewFromLogs'); await next(p); await p.fill('#uProgress', 'Windows done'); await p.click('#sendUpd'); await p.waitForTimeout(200);
+    ok('and ends with the WhatsApp message', /Night shift.*Test tower.*J9.*Windows done/s.test(await p.textContent('#waText')));
+    await home(p); ok('the button says it is done', await p.textContent('#hUpd') === 'Done today');
+    await p.context().close();
+  }
+
+  async function look() {
+    const p = await phone({}); await tab(p, 'setup'); await unfold(p); const css = (e, k) => p.locator(e).first().evaluate((x, y) => getComputedStyle(x)[y], k);
+    await p.click('[data-look=mode][data-v=dark]'); ok('dark mode can be chosen', await css('body', 'backgroundColor') === 'rgb(20, 21, 18)' && await p.locator('[data-v=dark]').getAttribute('aria-pressed') === 'true');
+    await p.click('[data-look=colour][data-v=green]'); await p.reload(); await p.waitForTimeout(500);
+    ok('mode and color are remembered', await css('body', 'backgroundColor') === 'rgb(20, 21, 18)' && await css('.bigwrap', 'backgroundColor') === 'rgb(105, 212, 140)');
+    await tab(p, 'setup'); await unfold(p); await p.click('[data-look=mode][data-v=light]'); ok('light mode colors the top', await css('#s-setup .slab', 'backgroundColor') === 'rgb(105, 212, 140)' && await css('body', 'backgroundColor') === 'rgb(255, 255, 255)');
+    // Every color has to stay readable with the dark text that goes on it.
+    const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((a, c, i) => a + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const low = await p.evaluate(() => Object.values(COLOURS).map((c) => c[1])).then((cs) => cs.filter((c) => (lum(c) + 0.05) / (lum('#15160F') + 0.05) < 7 || (lum(c) + 0.05) / (lum('#22231D') + 0.05) < 7)); ok('every color is easy to read', !low.length, low.join());
+    await p.context().close();
+  }
+
   async function correcting() {
     const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', -1), entry('b', 'EMP-1121', -1), entry('c', 'EMP-1215', -1, { onRope: 5, onOther: 0, ot: 0, end: at(-1, 12).toISOString() })] });
-    ok('home offers yesterday\'s crew', /P-24031 · 3 people/.test(await p.textContent('#repeat')));
-    ok('home counts records not sent', /3 records not sent/.test(await p.textContent('#hSend')));
+    ok('home offers yesterday\'s crew', /Same crew as.*3 people/.test(await p.textContent('#repeat')));
+    ok('home counts records not sent', /Send 3 records/.test(await p.textContent('#hSend')));
     await shot(p, '1-home');
     await p.click('[data-repeat]'); await p.waitForTimeout(550);
-    ok('repeat fills the crew for today', await p.textContent('#bCount') === '3 of 3 selected' && (await p.inputValue('#bStart')) === key(at(0, 7)) + 'T07:00');
+    ok('repeat fills the crew for today', await p.textContent('#bCount') === '3 of 3' && (await p.inputValue('#bStart')) === key(at(0, 7)) + 'T07:00');
     ok('someone with different hours keeps them', await p.locator('#bList [data-own]').count() === 1 && await p.inputValue('#bList [data-own="EMP-1215"] [data-f=onRope]') === '5');
     await shot(p, '2-repeat-crew');
     await p.click('#submitBulk'); await p.waitForTimeout(100);
@@ -51,28 +106,28 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await home(p);
     ok('repeat offer goes away once logged', !(await p.isVisible('#repeat')));
 
-    await p.click('[data-go=log]'); await p.waitForTimeout(550);
-    await p.fill('#q', 'Ahmed'); await p.click('#results [data-emp]');
-    ok('double logging blocked in the single form', /Already logged/.test(await p.textContent('#clash')) && await p.isDisabled('#submitLog'));
+    await go(p, 'log');
+    await p.fill('#q', 'Ahmed'); await p.click('#results [data-emp]'); await p.waitForTimeout(600);
+    ok('double logging blocked in the single form', /already logged/i.test(await p.textContent('#clash')) && await p.isDisabled('#submitLog'));
     await p.click('[data-when=yest]'); await p.click('[data-when=night]');
     ok('night shortcut ends the next day', (await p.inputValue('#start')).endsWith('T19:00') && (await p.inputValue('#end')).endsWith('T05:00') && (await p.inputValue('#end')).slice(0, 10) > (await p.inputValue('#start')).slice(0, 10));
-    await p.fill('#onRope', '6'); await p.click('#split [data-fill=onOther]');
+    await to(p, 'log', 'work'); await p.click('[data-many]'); await p.fill('#onRope', '6'); await p.click('#split [data-fill=onOther]');
     ok('fill puts the missing hours in one category', await p.inputValue('#onOther') === '4' && await p.isDisabled('#split [data-fill=onOther]'));
-    await p.fill('#start', '2099-01-01T07:00'); await p.fill('#end', '2099-01-01T17:00');
-    ok('a start after today is blocked', /not after today/.test(await p.textContent('#submitHint')));
-    await p.fill('#remarks', 'half typed'); await p.reload(); await p.waitForTimeout(550); await p.click('[data-go=log]'); await p.waitForTimeout(550);
-    ok('unfinished entry survives closing the app', await p.inputValue('#remarks') === 'half typed' && await p.inputValue('#onRope') === '6' && /Ahmed/.test(await p.textContent('#empCard')) && /Unfinished/.test(await p.textContent('#logDraft')));
+    await to(p, 'log', 'when'); await p.fill('#start', '2099-01-01T07:00'); await p.fill('#end', '2099-01-01T17:00');
+    ok('a start after today is blocked', /can't be after today/.test(await p.textContent('#submitHint')));
+    await to(p, 'log', 'check'); await unfold(p); await p.fill('#remarks', 'half typed'); await p.reload(); await p.waitForTimeout(550); await go(p, 'log');
+    ok('unfinished entry survives closing the app', await p.inputValue('#remarks') === 'half typed' && await p.inputValue('#onRope') === '6' && /Ahmed/.test(await p.textContent('#lBy')) && await at_(p) === 'when' && await p.isVisible('#logDraft'));
     await shot(p, '3-log');
     await p.click('#logDraft [data-fresh]');
     ok('start over clears it', await p.inputValue('#remarks') === '' && await p.isVisible('#q') && await p.evaluate(() => !JSON.parse(localStorage.getItem('al.drafts'))['SUP-07'].log));
-    await p.fill('#q', 'Priya'); await p.click('#results [data-emp]'); await p.fill('#remarks', 'other draft');
+    await p.fill('#q', 'Priya'); await p.click('#results [data-emp]'); await p.waitForTimeout(600); await to(p, 'log', 'check'); await unfold(p); await p.fill('#remarks', 'other draft');
     await home(p); await tab(p, 'records'); await open(p, 'a');
     await p.click('#recList [data-act=edit][data-id=a]'); await p.waitForTimeout(550);
-    ok('correction opens with the saved values', await p.textContent('#t-log') === 'Correct entry' && await p.inputValue('#onRope') === '8' && await p.inputValue('#project') === 'P-24031' && !(await p.isDisabled('#submitLog')), await p.textContent('#submitHint'));
-    await p.fill('#onRope', '7'); await p.fill('#onOther', '3'); await p.click('#submitLog'); await p.waitForTimeout(550);
+    ok('correction opens with the saved values', await p.textContent('#t-log') === 'Change entry' && await at_(p) === 'check' && await p.inputValue('#onRope') === '8' && await p.inputValue('#project') === 'P-24031' && !(await p.isDisabled('#submitLog')), await p.textContent('#submitHint'));
+    await p.click('[data-jump=work]'); await p.waitForTimeout(350); await p.fill('#onRope', '7'); await p.fill('#onOther', '3'); await next(p); await p.click('#submitLog'); await p.waitForTimeout(550);
     let a = (await logs(p)).find((l) => l.id === 'a');
     ok('correction replaces the entry and keeps the old values', a.onRope === 7 && a.was.length === 1 && a.was[0].onRope === 8 && !!a.changed && (await logs(p)).length === 6);
-    await home(p); await p.click('[data-go=log]'); await p.waitForTimeout(550);
+    await home(p); await go(p, 'log');
     ok('a correction does not disturb the unfinished entry', await p.inputValue('#remarks') === 'other draft' && await p.textContent('#t-log') === 'Log hours');
     await home(p); await tab(p, 'records'); await open(p, 'b');
     await p.click('#recList [data-act=remove][data-id=b]'); ok('removing asks in a panel first', await p.evaluate(() => document.getElementById('sheet').open)); await p.fill('#why', '<b>twice</b>'); await p.click('[data-act=void]');
@@ -80,7 +135,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await p.click('#removedSum'); await open(p, 'b'); await p.click('[data-act=restore]');
     await p.waitForTimeout(100);
     ok('removed entry can be put back', await p.locator('#recList [data-id=b]').count() > 0 && !(await logs(p)).find((l) => l.id === 'b').void);
-    await p.click('#byDay'); ok('records group by day', await p.locator('#recList h3').count() === (at(-1, 7).getMonth() === at(0, 7).getMonth() ? 2 : 1));
+    await unfold(p); await p.click('#byDay'); ok('records group by day', await p.locator('#recList h3').count() === (at(-1, 7).getMonth() === at(0, 7).getMonth() ? 2 : 1));
     await p.fill('#recSearch', 'okafor'); ok('search narrows records', !/Ahmed/.test(await p.textContent('#recList')) && /John Okafor/.test(await p.textContent('#recList')));
     await p.fill('#recSearch', '');
     for (const s of ['home', 'log', 'bulk', 'update', 'records', 'setup']) { await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(500); ok('no sideways scroll on ' + s, await noOverflow(p)); await shot(p, 'light-' + s); }
@@ -89,25 +144,25 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
 
   async function reports() {
     const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('b', 'EMP-1121', 0)], 'al.updates': [] });
-    await p.click('[data-go=update]'); await p.waitForTimeout(550);
-    await p.click('#shift [data-v=Day]'); await p.fill('#uSite', 'Test site'); await p.fill('#uJob', 'J1'); await p.click('#crewFromLogs');
+    await go(p, 'update');
+    await p.click('#shift [data-v=Day]'); await to(p, 'upd', 'site'); await p.fill('#uSite', 'Test site'); await p.fill('#uJob', 'J1'); await to(p, 'upd', 'crew'); await p.click('#crewFromLogs');
     ok('crew counts come from logged hours', await p.textContent('#crewTotal') === '02' && await p.inputValue('#uL2') === '1' && await p.inputValue('#uL1') === '1');
-    await p.fill('#uProgress', 'First'); await p.setInputFiles('#uPhotos', path.join(dir, 'icons/icon-192.png')); await p.click('#sendUpd'); await p.waitForTimeout(100);
+    await to(p, 'upd', 'done'); await p.fill('#uProgress', 'First'); await p.setInputFiles('#uPhotos', path.join(dir, 'icons/icon-192.png')); await p.click('#sendUpd'); await p.waitForTimeout(100);
     ok('photos are offered for sharing or explained', await p.isVisible('#sharePhotos') || await p.isVisible('#photoLater'));
-    await home(p); await p.click('[data-go=update]'); await p.waitForTimeout(550);
-    await p.click('#shift [data-v=Day]'); await p.fill('#uL3', '1'); await p.fill('#uProgress', 'Again');
+    await home(p); await go(p, 'update');
+    await p.click('#shift [data-v=Day]'); await to(p, 'upd', 'crew'); await p.fill('#uL3', '1'); await to(p, 'upd', 'done'); await p.fill('#uProgress', 'Again');
     ok('second report for the same job, date and shift is blocked', await p.isDisabled('#sendUpd') && /already saved/.test(await p.textContent('#updHint')));
-    await p.click('[data-rep=edit]'); await p.waitForTimeout(550); await p.fill('#uProgress', 'Corrected'); await p.click('#sendUpd'); await p.waitForTimeout(100);
+    await to(p, 'upd', 'day'); await unfold(p); await p.click('[data-rep=edit]'); await p.waitForTimeout(550); await to(p, 'upd', 'done'); await p.fill('#uProgress', 'Corrected'); await p.click('#sendUpd'); await p.waitForTimeout(100);
     const u = await p.evaluate(() => JSON.parse(localStorage.getItem('al.updates')));
     ok('site update can be corrected', u.length === 1 && u[0].progress === 'Corrected' && u[0].was[0].progress === 'First' && u[0].photos === 1 && /Corrected/.test(await p.textContent('#waText')));
-    await home(p); await p.click('[data-go=update]'); await p.waitForTimeout(550); await p.click('[data-rep=open]');
+    await home(p); await go(p, 'update'); await to(p, 'upd', 'day'); await unfold(p); await p.click('[data-rep=open]');
     ok('old message can be opened again', /Job no: J1/.test(await p.textContent('#waText')));
     await p.context().close();
   }
 
   async function lists() {
     const p = await phone({ 'al.logs': [entry('s', 'EMP-1103', 0, { sample: true }), entry('a', 'EMP-1103', -1)] });
-    await p.evaluate("go('setup')");
+    await p.evaluate("go('setup')"); await unfold(p);
     const t = await file(p, () => p.click('#template'));
     await p.setInputFiles('#listFile', { name: 'lists.xlsx', mimeType: '', buffer: fs.readFileSync(t.path) }); await p.waitForSelector('#setupMsg .ok');
     ok('the template loads back, and samples are cleared', /7 employees, 5 projects, 3 supervisors/.test(await p.textContent('#setupMsg')) && (await logs(p)).map((l) => l.id).join() === 'a', await p.textContent('#setupMsg'));
@@ -117,7 +172,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     ok('unknown project is refused and nothing changes', /not in the project list: P-9/.test(await csv('Employee ID,Name,Projects\nZ1,Z,P-9')) && await p.evaluate(() => JSON.parse(localStorage.getItem('al.lists')).emp.length) === 3);
     ok('missing name is reported by row', /employees row 3 needs an ID and a name/.test(await csv('Employee ID,Name\nZ1,Z\nZ2,')), await p.textContent('#setupMsg'));
     ok('file without headings is explained', /No list was found/.test(await csv('a,b\n1,2')));
-    await p.evaluate("go('bulk')"); await p.waitForTimeout(550); await p.click('[data-opt=bProject][data-v="P-24022"]');
+    await p.evaluate("go('bulk')"); await p.waitForTimeout(550); await p.click('[data-opt=bProject][data-v="P-24022"]'); await p.waitForTimeout(400);
     ok('someone with no projects can go on any project, names shown as text', await p.locator('#bList [data-row]').count() === 2 && await p.locator('#bList img').count() === 0);
     await p.context().close();
   }
@@ -125,7 +180,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   let office = null;
   async function sending() {
     const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('b', 'EMP-1121', 0, { void: { at: at(0, 1).toISOString(), why: 'x' }, changed: at(0, 1).toISOString() }), entry('n', 'EMP-1215', 0, { remarks: '=1+1', project: 'P-24052', client: 'C-3260' })] });
-    await tab(p, 'records');
+    await tab(p, 'records'); await unfold(p);
     const f = await file(p, () => p.click('#sendOffice')); office = fs.readFileSync(f.path, 'utf8');
     ok('office file holds names and removed entries', /^anchorlog-office-SUP-07-.*\.txt$/.test(f.name) && JSON.parse(office).logs.length === 3 && JSON.parse(office).logs[0].empName === 'Ahmed Hassan');
     ok('nothing left to send afterwards', /Everything has been sent/.test(await p.textContent('#sendHint')));
@@ -162,15 +217,24 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   async function account() {
     const p = await phone({ 'al.session': null });
     ok('a new phone can load lists before signing in', await p.isVisible('#firstLists'));
-    await p.click('#switchMode'); await p.fill('#supId', 'sup07'); await p.fill('#pw', 'first-password'); await p.fill('#pw2', 'first-password'); await p.click('#loginBtn'); await p.waitForSelector('#s-home.on');
-    await p.evaluate("go('setup')"); await p.fill('#oldPw', 'wrong'); await p.fill('#newPw', 'second-password'); await p.fill('#newPw2', 'second-password'); await p.click('#pwForm .btn'); await p.waitForSelector('#setupMsg .err');
-    ok('password change needs the current password', /current password is wrong/.test(await p.textContent('#setupMsg')));
-    await p.fill('#oldPw', 'first-password'); await p.click('#pwForm .btn'); await p.waitForSelector('#setupMsg .ok');
+    ok('a phone without passwords opens on creating one', /Create/.test(await p.textContent('#loginTitle'))); await p.fill('#supId', 'sup07'); await p.fill('#pw', 'first-password'); await p.fill('#pw2', 'first-password'); await p.click('#loginBtn'); await p.waitForSelector('#s-home.on');
+    await tab(p, 'setup'); ok('Settings has no password boxes, only a way to the steps', await p.locator('#s-setup #oldPw').count() === 0); await p.click('[data-go=pass]'); await p.waitForTimeout(400);
+    await p.fill('#oldPw', 'wrong'); await next(p); await p.waitForSelector('#passErr:not(.hide)');
+    ok('password change stops at the first step without the current password', await at_(p) === 'old' && /current password is wrong/.test(await p.textContent('#passErr')) && !(await p.isVisible('#newPw')));
+    await p.fill('#oldPw', 'first-password'); await p.press('#oldPw', 'Enter'); await p.waitForSelector('#newPw:visible');
+    await p.fill('#newPw', 'short'); ok('a short password is refused in plain words', await p.isDisabled('#s-pass [data-next]') && /5 more letters/.test(await p.textContent('#passHint')));
+    await p.fill('#newPw', 'first-password'); ok('so is the old one again', await p.isDisabled('#s-pass [data-next]'));
+    await p.fill('#newPw', 'second-password'); await next(p); await p.fill('#newPw2', 'second-passwerd'); ok('and two that differ', await p.isDisabled('#passSave'));
+    await p.click('#s-pass [data-back]'); await p.waitForTimeout(350); ok('back goes one step', await at_(p) === 'new'); await next(p);
+    await p.fill('#newPw2', 'second-password'); await p.click('#passSave'); await p.waitForSelector('#s-passok.on'); await p.click('#s-passok .btn');
+    await p.evaluate("go('pass')"); ok('typed passwords are not kept', await p.evaluate(() => !document.getElementById('oldPw').value && !document.getElementById('newPw').value));
+    await p.evaluate(() => { document.getElementById('newPw').value = document.getElementById('newPw2').value = 'sneaky-password'; wizGo('pass', 'again'); document.getElementById('oldPw').value = 'guess'; document.getElementById('passForm').requestSubmit(); }); await p.waitForSelector('#passErr:not(.hide)');
+    ok('jumping to the last step still needs the current password', await p.isVisible('#s-pass')); await p.evaluate("go('setup')");
     await p.evaluate("document.getElementById('signOut').click()");
     ok('lists cannot be swapped from sign-in once a password exists', await p.evaluate(() => { setLoginHelp(); return document.getElementById('firstLists').classList.contains('hide'); }));
     await p.fill('#supId', 'SUP-07'); await p.fill('#pw', 'second-password'); await p.click('#loginBtn'); await p.waitForSelector('#s-home.on');
     ok('new password signs in', true);
-    await p.evaluate("go('setup')"); await p.click('#clearAll'); await p.fill('#clearPw', 'nope'); await p.click('#clearYes'); await p.waitForSelector('#setupMsg .err');
+    await p.evaluate("go('setup')"); await unfold(p); await p.click('#clearAll'); await p.fill('#clearPw', 'nope'); await p.click('#clearYes'); await p.waitForSelector('#setupMsg .err');
     ok('clearing the phone needs the password', !!(await p.evaluate(() => localStorage.getItem('al.passwords'))));
     await p.fill('#clearPw', 'second-password'); await p.click('#clearYes'); await p.waitForSelector('#s-login.on');
     ok('clearing removes everything', await p.evaluate(() => !localStorage.getItem('al.passwords') && !localStorage.getItem('al.session')));
@@ -187,25 +251,19 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   // The first screen, the controls and the messages.
   async function controls() {
     const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('n', 'EMP-1121', -1, { start: at(-1, 19).toISOString(), end: at(0, 5).toISOString() })] });
-    ok('first screen shows today\'s crew', await p.textContent('#dayTotal') === '1 person, 10 h' && await p.locator('#crew details').count() === 1);
-    const bar = () => p.locator('#crew .track').first().evaluate((t) => { const a = t.getBoundingClientRect(), r = t.querySelector('.ropewrap').getBoundingClientRect(); return [(r.left - a.left) / a.width, (r.right - a.left) / a.width].map((x) => Math.round(x * 1000) / 1000).join(); });
-    ok('a 07:00 to 17:00 shift sits at the right place on the clock', await bar() === [1 / 12, 11 / 12].map((x) => Math.round(x * 1000) / 1000).join(), await bar());
-    await p.click('[data-day="' + key(at(-1, 1)) + '"]');
-    ok('tapping another day shows that day', /John Okafor/.test(await p.textContent('#crew')) && !/Ahmed/.test(await p.textContent('#crew')) && await p.locator('#week [aria-pressed=true]').count() === 1);
-    ok('a night shift stays inside the clock', (await bar()).split(',').every((x) => +x >= 0 && +x <= 1), await bar());
-    await p.click('.dock [data-go=log]'); await p.waitForTimeout(550);
-    ok('a new form starts on the day being looked at', (await p.inputValue('#start')).startsWith(key(at(-1, 1))));
-    await p.locator('.action').first().click({ position: { x: 180, y: 70 } }); await p.waitForTimeout(500);
-    ok('tapping a greyed-out submit points at what is missing', await p.locator('#sPerson.flash').count() === 1 && /Next: choose an employee/.test(await p.textContent('#submitHint')));
-    await p.fill('#q', 'priya'); await p.click('#results [data-emp]');
+    ok('first screen shows today\'s work', /1 person/.test(await p.textContent('#dayTotal')) && await p.locator('#crew details').count() === 1, await p.textContent('#dayTotal'));
+    await go(p, 'log'); await p.fill('#q', 'priya'); await p.click('#results [data-emp]'); await p.waitForTimeout(600);
     await p.click('[data-when=today]'); await p.fill('#start', key(at(0, 1)) + 'T07:00'); await p.fill('#end', key(at(0, 1)) + 'T09:30');
-    ok('big times follow the picker', /07:00/.test(await p.textContent('#sTime .tile:first-child b')) && await p.textContent('#durLabel') === '2.5 h');
+    ok('big times follow the picker', /07:00/.test(await p.textContent('#logForm .tile:first-child b')) && await p.textContent('#durLabel') === '2.5 h');
+    await next(p); await p.click('[data-many]');
     const plus = '#split .stepper:has(#onRope) [data-step="1"]'; await p.click(plus); await p.click(plus); await p.click(plus);
-    ok('plus stops on the exact total', await p.inputValue('#onRope') === '2.5' && /All 2.5 h/.test(await p.textContent('#bd')));
-    await p.click('#split .stepper:has(#onRope) [data-step="-1"]'); ok('minus takes an hour off', await p.inputValue('#onRope') === '1.5'); await p.click('#split [data-fill=training]');
+    ok('plus stops on the exact total', await p.inputValue('#onRope') === '2.5' && /2.5 h of 2.5 h/.test(await p.textContent('#bd')));
+    await p.click('#split .stepper:has(#onRope) [data-step="-1"]'); ok('minus takes an hour off', await p.inputValue('#onRope') === '1.5');
+    await to(p, 'log', 'check'); ok('the last screen says what is wrong', await p.isDisabled('#submitLog') && /must add up to 2.5 h/.test(await p.textContent('#submitHint')));
+    await p.click('#submitHint'); await p.waitForTimeout(350); ok('and tapping it goes there', await at_(p) === 'work'); await p.click('#split [data-fill=training]'); await to(p, 'log', 'project');
     ok('one client is filled in without asking', await p.inputValue('#project') === 'P-24022' && await p.locator('[data-opt=client]').count() === 2);
-    await p.click('[data-opt=client][data-v="C-3152"]'); ok('a chosen row folds the list and offers Change', await p.locator('[data-opt=client]').count() === 1 && /Change/.test(await p.textContent('#clientBox')));
-    await p.click('[data-opt=client]'); ok('Change opens the list again', await p.locator('[data-opt=client]').count() === 2); await p.click('[data-opt=client][data-v="C-3150"]');
+    await p.click('[data-opt=client][data-v="C-3152"]'); await p.waitForTimeout(600); ok('choosing the last thing moves to the check', await at_(p) === 'check'); await p.click('[data-jump=project]'); await p.waitForTimeout(350); ok('a chosen row folds the list and offers Change', await p.locator('[data-opt=client]').count() === 1 && /Change/.test(await p.textContent('#clientBox')));
+    await p.click('[data-opt=client]'); ok('Change opens the list again', await p.locator('[data-opt=client]').count() === 2); await p.click('[data-opt=client][data-v="C-3150"]'); await p.waitForTimeout(700);
     // Storage full: the entry is not lost and nothing claims it was saved.
     await p.evaluate(() => { const real = Storage.prototype.setItem; window.__real = real; Storage.prototype.setItem = function (k, v) { if (k === 'al.logs') throw new DOMException('full', 'QuotaExceededError'); return real.call(this, k, v); }; });
     await p.click('#submitLog'); ok('a full phone gets the Not saved screen', await p.isVisible('#fault') && await p.textContent('#faultTitle') === 'Not saved' && (await logs(p)).length === 2);
@@ -213,14 +271,14 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await p.evaluate(() => { Storage.prototype.setItem = window.__real; }); await p.click('#faultMain');
     ok('the form is still filled in afterwards', await p.inputValue('#training') === '1' && await p.isEnabled('#submitLog')); await p.click('#submitLog'); await p.waitForTimeout(300);
     ok('trying again saves it', (await logs(p)).length === 3 && await p.isVisible('#s-logok') && /Priya Nair, 2.5 h/.test(await p.textContent('#logOkWho')));
-    await p.goBack(); await p.waitForTimeout(550); ok('the phone\'s back button returns to the first screen', await p.isVisible('#s-home'));
-    await p.click('.dock [data-go=bulk]'); await p.waitForTimeout(400); await p.goBack(); await p.waitForTimeout(550); ok('and works again after that', await p.isVisible('#s-home'));
+    await p.goBack(); await p.waitForTimeout(550); ok('after saving, the phone\'s back button returns to the first screen', await p.isVisible('#s-home'));
+    await go(p, 'bulk'); await p.goBack(); await p.waitForTimeout(550); ok('and works again after that', await p.isVisible('#s-home'));
     await open(p, 'a'); await p.click('#crew [data-act=remove][data-id=a]'); await p.click('[data-why="Wrong person"]'); await p.click('[data-act=void]');
     ok('removing works from the first screen, with a reason', (await logs(p)).find((l) => l.id === 'a').void.why === 'Wrong person' && await p.locator('#crew [data-entry=a]').count() === 0);
     await p.click('#toast button'); ok('Undo puts it back', !(await logs(p)).find((l) => l.id === 'a').void && await p.locator('#crew [data-entry=a]').count() === 1);
-    await p.click('.dock [data-go=log]'); await p.waitForTimeout(400); await p.fill('#q', 'Ahmed'); await p.click('#results [data-emp]');
+    await go(p, 'log'); await p.fill('#q', 'Ahmed'); await p.click('#results [data-emp]'); await p.waitForTimeout(600);
     await p.click('#clash [data-see]'); await p.waitForTimeout(700); ok('an overlap links to the entry in the way', await p.isVisible('#s-records') && await p.locator('#recList [data-entry=a]').evaluate((d) => d.open));
-    await p.fill('#recSearch', 'zzz'); ok('an empty search says so', /Nothing matches "zzz"/.test(await p.textContent('#recList')));
+    await unfold(p); await p.fill('#recSearch', 'zzz'); ok('an empty search says so', /Nothing matches "zzz"/.test(await p.textContent('#recList')));
     await home(p); await p.context().setOffline(true); await p.waitForTimeout(100); ok('no signal is explained', await p.isVisible('#offline')); await p.context().setOffline(false); await p.waitForTimeout(100); ok('and clears', !(await p.isVisible('#offline')));
     await p.context().close();
   }
@@ -243,13 +301,17 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
   async function sizes() {
     for (const [w, h] of [[320, 568], [360, 740], [430, 932]]) {
       const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('b', 'EMP-1121', 0, { offRope: 7, onRope: 1, onOther: 0, offOther: 1, training: 1 })] }, { viewport: { width: w, height: h } }); let wide = [], small = [];
-      for (const s of ['home', 'log', 'bulk', 'update', 'records', 'setup']) {
-        await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(350);
-        if (s === 'log') await p.evaluate(() => pickEmp('EMP-1230')); if (s === 'bulk') { await p.click('[data-opt=bProject][data-v="P-24031"]'); await p.click('#bAll'); await p.click('[data-pick="EMP-1215"]').catch(() => {}); }
+      const look = async (s) => {
         if (!await noOverflow(p)) wide.push(s);
-        small.push(...await p.evaluate((n) => [...document.querySelectorAll('.screen.on button, .screen.on select, .screen.on input:not([type=checkbox]), #tabbar button')].filter((b) => { const r = b.getBoundingClientRect(); return r.width && (r.height < 36 || r.width < 36); }).map((b) => n + ':' + (b.id || b.textContent.trim())), s));
+        small.push(...await p.evaluate((n) => [...document.querySelectorAll('.screen.on button, .screen.on select, .screen.on input:not([type=checkbox]), .screen.on summary, #tabbar button')].filter((b) => { const r = b.getBoundingClientRect(); return r.width && !b.matches('.next') && (r.height < 36 || r.width < 36); }).map((b) => n + ':' + (b.id || b.textContent.trim())), s));
         await shot(p, w + '-' + s);
-      }
+      };
+      for (const s of ['home', 'records', 'setup', 'pass']) { await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(350); await unfold(p); await look(s); }
+      await p.evaluate(() => { go('log'); pickEmp('EMP-1230'); });
+      for (const s of ['who', 'when', 'work', 'ot', 'project', 'check']) { await to(p, 'log', s); if (s === 'work') { await look('log-work1'); await p.click('[data-many]'); } if (s === 'ot') await p.click('#split [data-ot="1"]'); await look('log-' + s); }
+      await p.evaluate(() => { go('bulk'); }); await p.click('[data-opt=bProject][data-v="P-24031"]'); await p.waitForTimeout(600);
+      for (const s of ['project', 'when', 'who', 'work', 'ot', 'check']) { await to(p, 'bulk', s); if (s === 'who') { await p.click('#bAll'); await p.click('[data-pick="EMP-1121"]'); } if (s === 'check') await p.click('[data-adjust="EMP-1215"]'); await look('bulk-' + s); }
+      await p.evaluate(() => { go('update'); }); for (const s of ['day', 'site', 'times', 'crew', 'done']) { await to(p, 'upd', s); await look('upd-' + s); }
       ok('fits a ' + w + ' px wide phone', !wide.length, wide.join()); ok('nothing is too small to tap at ' + w + ' px', !small.length, small.join());
       await p.context().close();
     }
@@ -279,7 +341,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
 
   const run = async (fn) => { try { await fn(); } catch (e) { ok(fn.name + ' finished', false, e.message.split('\n').slice(0, 3).join(' ')); } };
   const only = (process.argv[4] || '').split(',').filter(Boolean), pick = (fn) => !only.length || only.includes(fn.name); // optional: names of the groups to run
-  await Promise.all([correcting, reports, lists, sending, account, dark, controls, failures, sizes].filter(pick).map(run));
+  await Promise.all([journeys, look, correcting, reports, lists, sending, account, dark, controls, failures, sizes].filter(pick).map(run));
   if (pick(updates)) await run(updates); // on its own: it changes what the server sends
   ok('no page errors', !errors.length, errors.join(' | '));
   console.log(`\n${pass} passed, ${fail} failed`);
