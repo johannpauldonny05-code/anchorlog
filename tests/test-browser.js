@@ -1,0 +1,212 @@
+// End-to-end checks in Chromium at phone size (demo data only). Needs Playwright.
+// Run: node tests/test-browser.js <repoDir> [screenshotDir]
+const http = require('http'), fs = require('fs'), path = require('path');
+const { chromium, devices } = require('playwright');
+const dir = path.resolve(process.argv[2]), shots = process.argv[3];
+let pass = 0, fail = 0;
+const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (!cond && extra !== '' ? '  [' + extra + ']' : '')); };
+const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
+// swap: lets a test serve different file contents, to stand in for a new release.
+let swap = (name, body) => body;
+const server = http.createServer((q, r) => {
+  const name = new URL(q.url, 'http://x').pathname.slice(1) || 'index.html', file = path.join(dir, name);
+  if (!file.startsWith(dir) || !fs.existsSync(file)) { r.writeHead(404).end(); return; }
+  const text = /\.(html|js|css)$/.test(name), body = fs.readFileSync(file);
+  r.writeHead(200, { 'content-type': TYPES[name.split('.').pop()] || 'text/plain' }).end(text ? swap(name, body.toString()) : body);
+});
+const pad = (n) => String(n).padStart(2, '0');
+const at = (days, h, m = 0) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(h, m, 0, 0); return d; };
+const key = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24031', client: 'C-3201', by: 'SUP-07', start: at(days, 7).toISOString(), end: at(days, 17).toISOString(), onRope: 8, onOther: 2, offRope: 0, offOther: 0, training: 0, ot: 1, remarks: '', at: new Date(Math.min(at(days, 17), Date.now() - 60000)).toISOString(), ...over });
+
+(async () => {
+  await new Promise((r) => server.listen(0, r));
+  const base = 'http://localhost:' + server.address().port + '/', browser = await chromium.launch(), errors = [];
+  const watch = (page) => { page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); };
+  async function phone(storage, opts = {}) {
+    const ctx = await browser.newContext({ ...devices['iPhone 13'], defaultBrowserType: undefined, serviceWorkers: 'block', acceptDownloads: true, ...opts });
+    await ctx.addInitScript((s) => { if (!sessionStorage.getItem('primed')) { sessionStorage.setItem('primed', '1'); Object.entries(s).forEach(([k, v]) => localStorage.setItem(k, JSON.stringify(v))); } }, { 'al.session': { id: 'SUP-07', exp: Date.now() + 3600000 }, 'al.logs': [], ...storage });
+    const page = await ctx.newPage(); watch(page); await page.goto(base); await page.waitForTimeout(550);
+    return page;
+  }
+  const logs = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('al.logs')));
+  const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, name + '.png'), fullPage: true }); };
+  const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  const file = async (page, click) => { const [d] = await Promise.all([page.waitForEvent('download'), click()]); return { name: d.suggestedFilename(), path: await d.path() }; };
+  const home = async (page) => { await page.evaluate("document.querySelector('.screen.on [data-go=home]').click()"); await page.waitForTimeout(550); };
+
+  async function correcting() {
+    const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', -1), entry('b', 'EMP-1121', -1), entry('c', 'EMP-1215', -1, { onRope: 5, onOther: 0, ot: 0, end: at(-1, 12).toISOString() })] });
+    ok('home offers yesterday\'s crew', /P-24031 · 3 people/.test(await p.textContent('#repeat')));
+    ok('home counts records not sent', /3 records not sent/.test(await p.textContent('#hSend')));
+    await shot(p, '1-home');
+    await p.click('[data-repeat]'); await p.waitForTimeout(550);
+    ok('repeat fills the crew for today', await p.textContent('#bCount') === '3 of 3 selected' && (await p.inputValue('#bStart')) === key(at(0, 7)) + 'T07:00');
+    ok('someone with different hours keeps them', await p.locator('#bList [data-own]').count() === 1 && await p.inputValue('#bList [data-own="EMP-1215"] [data-f=onRope]') === '5');
+    await shot(p, '2-repeat-crew');
+    await p.click('#submitBulk'); await p.waitForTimeout(100);
+    ok('repeat submits one entry each', (await logs(p)).length === 6);
+    await home(p);
+    ok('repeat offer goes away once logged', !(await p.isVisible('#repeat')));
+
+    await p.click('[data-go=log]'); await p.waitForTimeout(550);
+    await p.fill('#q', 'Ahmed'); await p.click('#results [data-emp]');
+    ok('double logging blocked in the single form', /Already logged/.test(await p.textContent('#clash')) && await p.isDisabled('#submitLog'));
+    await p.click('[data-when=yest]'); await p.click('[data-when=night]');
+    ok('night shortcut ends the next day', (await p.inputValue('#start')).endsWith('T19:00') && (await p.inputValue('#end')).endsWith('T05:00') && (await p.inputValue('#end')).slice(0, 10) > (await p.inputValue('#start')).slice(0, 10));
+    await p.fill('#onRope', '6'); await p.click('#fill [data-fill=onOther]');
+    ok('fill puts the missing hours in one category', await p.inputValue('#onOther') === '4' && !(await p.isVisible('#fill button')));
+    await p.fill('#start', '2099-01-01T07:00'); await p.fill('#end', '2099-01-01T17:00');
+    ok('a start after today is blocked', /not after today/.test(await p.textContent('#submitHint')));
+    await p.fill('#remarks', 'half typed'); await p.reload(); await p.waitForTimeout(550); await p.click('[data-go=log]'); await p.waitForTimeout(550);
+    ok('unfinished entry survives closing the app', await p.inputValue('#remarks') === 'half typed' && await p.inputValue('#onRope') === '6' && /Ahmed/.test(await p.textContent('#empCard')) && /Unfinished/.test(await p.textContent('#logDraft')));
+    await shot(p, '3-log');
+    await p.click('#logDraft [data-fresh]');
+    ok('start over clears it', await p.inputValue('#remarks') === '' && await p.isVisible('#q') && await p.evaluate(() => !JSON.parse(localStorage.getItem('al.drafts'))['SUP-07'].log));
+    await p.fill('#q', 'Priya'); await p.click('#results [data-emp]'); await p.fill('#remarks', 'other draft');
+    await home(p); await p.click('[data-go=records]'); await p.waitForTimeout(550);
+    await p.click('[data-act=edit][data-id=a]'); await p.waitForTimeout(550);
+    ok('correction opens with the saved values', await p.textContent('#t-log') === 'Correct entry' && await p.inputValue('#onRope') === '8' && await p.inputValue('#project') === 'P-24031' && !(await p.isDisabled('#submitLog')), await p.textContent('#submitHint'));
+    await p.fill('#onRope', '7'); await p.fill('#onOther', '3'); await p.click('#submitLog'); await p.waitForTimeout(550);
+    let a = (await logs(p)).find((l) => l.id === 'a');
+    ok('correction replaces the entry and keeps the old values', a.onRope === 7 && a.was.length === 1 && a.was[0].onRope === 8 && !!a.changed && (await logs(p)).length === 6);
+    await home(p); await p.click('[data-go=log]'); await p.waitForTimeout(550);
+    ok('a correction does not disturb the unfinished entry', await p.inputValue('#remarks') === 'other draft' && await p.textContent('#t-log') === 'Log hours');
+    await home(p); await p.click('[data-go=records]'); await p.waitForTimeout(550);
+    await p.click('[data-act=remove][data-id=b]'); await p.fill('#why', '<b>twice</b>'); await p.click('[data-act=void]');
+    ok('removed entry leaves the list and is kept with its reason', await p.locator('#recList [data-id=b]').count() === 0 && (await logs(p)).find((l) => l.id === 'b').void.why === '<b>twice</b>' && await p.locator('#removedList b').count() === 0);
+    await p.click('#removedSum'); await p.click('[data-act=restore]');
+    ok('removed entry can be put back', await p.locator('#recList [data-id=b]').count() > 0 && !(await logs(p)).find((l) => l.id === 'b').void);
+    await p.click('#byDay'); ok('records group by day', await p.locator('#recList h3').count() === (at(-1, 7).getMonth() === at(0, 7).getMonth() ? 2 : 1));
+    await p.fill('#recSearch', 'okafor'); ok('search narrows records', !/Ahmed/.test(await p.textContent('#recList')) && /John Okafor/.test(await p.textContent('#recList')));
+    await p.fill('#recSearch', '');
+    for (const s of ['home', 'log', 'bulk', 'update', 'records', 'setup']) { await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(500); ok('no sideways scroll on ' + s, await noOverflow(p)); await shot(p, 'light-' + s); }
+    await p.context().close();
+  }
+
+  async function reports() {
+    const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('b', 'EMP-1121', 0)], 'al.updates': [] });
+    await p.click('[data-go=update]'); await p.waitForTimeout(550);
+    await p.click('#shift [data-v=Day]'); await p.fill('#uSite', 'Test site'); await p.fill('#uJob', 'J1'); await p.click('#crewFromLogs');
+    ok('crew counts come from logged hours', await p.textContent('#crewTotal') === '02' && await p.inputValue('#uL2') === '1' && await p.inputValue('#uL1') === '1');
+    await p.fill('#uProgress', 'First'); await p.setInputFiles('#uPhotos', path.join(dir, 'icons/icon-192.png')); await p.click('#sendUpd'); await p.waitForTimeout(100);
+    ok('photos are offered for sharing or explained', await p.isVisible('#sharePhotos') || await p.isVisible('#photoLater'));
+    await home(p); await p.click('[data-go=update]'); await p.waitForTimeout(550);
+    await p.click('#shift [data-v=Day]'); await p.fill('#uL3', '1'); await p.fill('#uProgress', 'Again');
+    ok('second report for the same job, date and shift is blocked', await p.isDisabled('#sendUpd') && /already saved/.test(await p.textContent('#updHint')));
+    await p.click('[data-rep=edit]'); await p.waitForTimeout(550); await p.fill('#uProgress', 'Corrected'); await p.click('#sendUpd'); await p.waitForTimeout(100);
+    const u = await p.evaluate(() => JSON.parse(localStorage.getItem('al.updates')));
+    ok('site update can be corrected', u.length === 1 && u[0].progress === 'Corrected' && u[0].was[0].progress === 'First' && u[0].photos === 1 && /Corrected/.test(await p.textContent('#waText')));
+    await home(p); await p.click('[data-go=update]'); await p.waitForTimeout(550); await p.click('[data-rep=open]');
+    ok('old message can be opened again', /Job no: J1/.test(await p.textContent('#waText')));
+    await p.context().close();
+  }
+
+  async function lists() {
+    const p = await phone({ 'al.logs': [entry('s', 'EMP-1103', 0, { sample: true }), entry('a', 'EMP-1103', -1)] });
+    await p.evaluate("go('setup')");
+    const t = await file(p, () => p.click('#template'));
+    await p.setInputFiles('#listFile', { name: 'lists.xlsx', mimeType: '', buffer: fs.readFileSync(t.path) }); await p.waitForSelector('#setupMsg .ok');
+    ok('the template loads back, and samples are cleared', /7 employees, 5 projects, 3 supervisors/.test(await p.textContent('#setupMsg')) && (await logs(p)).map((l) => l.id).join() === 'a', await p.textContent('#setupMsg'));
+    const csv = async (text) => { await p.setInputFiles('#listFile', { name: 'l.csv', mimeType: 'text/csv', buffer: Buffer.from(text) }); await p.waitForTimeout(150); return p.textContent('#setupMsg'); };
+    ok('CSV with other headings, extra title row and quotes loads', /Loaded 3 employees/.test(await csv('Staff list 2026\nEmp No;Full Name;Position;Level;Assigned Projects\nx1;"Test; ""One""";Tech;3;p-24031\nx2;<img src=x onerror=alert(1)>;Tech;Level 2;\nx3;=Three;Tech;IRATA L1;P-24031,P-24022')), await p.textContent('#setupMsg'));
+    ok('levels and projects are read', await p.evaluate(() => JSON.parse(localStorage.getItem('al.lists')).emp.map((e) => e.level + ':' + e.projects.join('+')).join()) === 'L3:P-24031,L2:,L1:P-24031+P-24022');
+    ok('unknown project is refused and nothing changes', /not in the project list: P-9/.test(await csv('Employee ID,Name,Projects\nZ1,Z,P-9')) && await p.evaluate(() => JSON.parse(localStorage.getItem('al.lists')).emp.length) === 3);
+    ok('missing name is reported by row', /employees row 3 needs an ID and a name/.test(await csv('Employee ID,Name\nZ1,Z\nZ2,')), await p.textContent('#setupMsg'));
+    ok('file without headings is explained', /No list was found/.test(await csv('a,b\n1,2')));
+    await p.evaluate("go('bulk')"); await p.waitForTimeout(550); await p.selectOption('#bProject', 'P-24022');
+    ok('someone with no projects can go on any project, names shown as text', await p.locator('#bList [data-row]').count() === 2 && await p.locator('#bList img').count() === 0);
+    await p.context().close();
+  }
+
+  let office = null;
+  async function sending() {
+    const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('b', 'EMP-1121', 0, { void: { at: at(0, 1).toISOString(), why: 'x' }, changed: at(0, 1).toISOString() }), entry('n', 'EMP-1215', 0, { remarks: '=1+1', project: 'P-24052', client: 'C-3260' })] });
+    await p.click('[data-go=records]'); await p.waitForTimeout(550);
+    const f = await file(p, () => p.click('#sendOffice')); office = fs.readFileSync(f.path, 'utf8');
+    ok('office file holds names and removed entries', /^anchorlog-office-SUP-07-.*\.txt$/.test(f.name) && JSON.parse(office).logs.length === 3 && JSON.parse(office).logs[0].empName === 'Ahmed Hassan');
+    ok('nothing left to send afterwards', /Everything has been sent/.test(await p.textContent('#sendHint')));
+    const x = await file(p, () => p.click('#exportXlsx')); if (shots) fs.copyFileSync(x.path, path.join(shots, 'timesheet.xlsx'));
+    ok('Excel timesheet downloads', x.name.endsWith('.xlsx') && fs.readFileSync(x.path).subarray(0, 2).toString() === 'PK');
+    await p.context().close();
+    const q = await phone({}); await q.evaluate("go('setup')");
+    await q.setInputFiles('#backupFile', { name: 'b.txt', mimeType: 'text/plain', buffer: Buffer.from(office) }); await q.waitForSelector('#setupMsg div');
+    ok('backup restores on another phone', /3 records added/.test(await q.textContent('#setupMsg')) && (await logs(q)).length === 3);
+    await q.setInputFiles('#backupFile', { name: 'b.txt', mimeType: 'text/plain', buffer: Buffer.from(office.replace(/SUP-07/g, 'SUP-12')) }); await q.waitForTimeout(150);
+    ok('another supervisor\'s backup is refused', /belongs to S. Rahman/.test(await q.textContent('#setupMsg')) && (await logs(q)).length === 3);
+    await q.context().close();
+
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 }, serviceWorkers: 'block' }), o = await ctx.newPage(); watch(o); await o.goto(base + 'office.html');
+    const other = JSON.parse(office); other.by = 'SUP-12'; other.byName = 'K. Fernandes'; other.logs = other.logs.slice(0, 1).map((l) => ({ ...l, by: 'SUP-12', byName: 'K. Fernandes', empName: '<img src=x onerror=alert(1)>', start: at(0, 12).toISOString(), end: at(0, 22).toISOString() })); other.logs.push({ id: 1 });
+    const put = (list) => o.setInputFiles('#files', list.map(([name, x]) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(typeof x === 'string' ? x : JSON.stringify(x)) })));
+    await put([['a.txt', office], ['b.txt', other], ['bad.txt', 'hello']]); await o.waitForSelector('#grid tr');
+    const grid = () => o.textContent('#grid');
+    ok('office page combines files and flags the overlap', /1 overlap to check/.test(await o.textContent('#warn')) && /30/.test(await o.textContent('#grid tr.total')) && await o.locator('#loaded tbody tr').count() === 2);
+    ok('damaged files and records are reported, names shown as text', /bad.txt: This is not/.test(await o.textContent('#msg')) && /1 damaged/.test(await o.textContent('#msg')) && await o.locator('#work img').count() === 0);
+    ok('removed entry is not counted', !/EMP-1121/.test(await grid()));
+    await put([['old.txt', office]]); await o.waitForTimeout(150);
+    ok('loading the same file twice changes nothing', /30/.test(await o.textContent('#grid tr.total')));
+    const fixed = JSON.parse(office); fixed.logs[0] = { ...fixed.logs[0], onRope: 1, changed: new Date(Date.now() + 1000).toISOString() };
+    await put([['new.txt', fixed]]); await o.waitForTimeout(150); await put([['old.txt', office]]); await o.waitForTimeout(150);
+    ok('a correction wins over an older file', /23/.test(await o.textContent('#grid tr.total')));
+    await o.click('[data-view=irata]'); ok('IRATA hours by level', /Manager.*L3.*L2.*L1.*Other/s.test(await grid()));
+    await o.click('[data-view=prj]'); ok('by project', /P-24052/.test(await grid())); if (shots) await o.screenshot({ path: path.join(shots, 'office.png') });
+    await o.selectOption('#period', at(0, 1).getFullYear() + '-Q' + (Math.floor(at(0, 1).getMonth() / 3) + 1)); ok('quarter view has three month columns', (await o.locator('#grid th').count()) === 5 + 3 + 3);
+    const [d] = await Promise.all([o.waitForEvent('download'), o.click('#book')]); if (shots) fs.copyFileSync(await d.path(), path.join(shots, 'office.xlsx'));
+    await ctx.close();
+  }
+
+  async function account() {
+    const p = await phone({ 'al.session': null });
+    ok('a new phone can load lists before signing in', await p.isVisible('#firstLists'));
+    await p.click('#switchMode'); await p.fill('#supId', 'sup07'); await p.fill('#pw', 'first-password'); await p.fill('#pw2', 'first-password'); await p.click('#loginBtn'); await p.waitForSelector('#s-home.on');
+    await p.evaluate("go('setup')"); await p.fill('#oldPw', 'wrong'); await p.fill('#newPw', 'second-password'); await p.fill('#newPw2', 'second-password'); await p.click('#pwForm .btn'); await p.waitForSelector('#setupMsg .err');
+    ok('password change needs the current password', /current password is wrong/.test(await p.textContent('#setupMsg')));
+    await p.fill('#oldPw', 'first-password'); await p.click('#pwForm .btn'); await p.waitForSelector('#setupMsg .ok');
+    await p.evaluate("document.getElementById('signOut').click()");
+    ok('lists cannot be swapped from sign-in once a password exists', await p.evaluate(() => { setLoginHelp(); return document.getElementById('firstLists').classList.contains('hide'); }));
+    await p.fill('#supId', 'SUP-07'); await p.fill('#pw', 'second-password'); await p.click('#loginBtn'); await p.waitForSelector('#s-home.on');
+    ok('new password signs in', true);
+    await p.evaluate("go('setup')"); await p.click('#clearAll'); await p.fill('#clearPw', 'nope'); await p.click('#clearYes'); await p.waitForSelector('#setupMsg .err');
+    ok('clearing the phone needs the password', !!(await p.evaluate(() => localStorage.getItem('al.passwords'))));
+    await p.fill('#clearPw', 'second-password'); await p.click('#clearYes'); await p.waitForSelector('#s-login.on');
+    ok('clearing removes everything', await p.evaluate(() => !localStorage.getItem('al.passwords') && !localStorage.getItem('al.session')));
+    await p.context().close();
+  }
+
+  async function dark() {
+    const p = await phone({ 'al.logs': [entry('a', 'EMP-1103', 0), entry('b', 'EMP-1121', -1)] }, { colorScheme: 'dark' });
+    for (const s of ['home', 'log', 'records', 'setup']) { await p.evaluate((n) => { go(n); }, s); await p.waitForTimeout(500); await shot(p, 'dark-' + s); }
+    ok('dark theme applies', await p.evaluate(() => getComputedStyle(document.body).backgroundColor) === 'rgb(14, 22, 33)');
+    await p.context().close();
+  }
+
+  async function updates() {
+    const ctx = await browser.newContext(), p = await ctx.newPage(); watch(p);
+    // Stand-in for the version before Update existed: old cache name, app.js served from the cache first.
+    const now = swap;
+    swap = (n, b) => n === 'sw.js' ? "self.addEventListener('install',e=>e.waitUntil(caches.open('anchorlog-v9').then(c=>c.add('./')).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));self.addEventListener('fetch',e=>e.respondWith(caches.match(e.request).then(r=>e.request.mode!=='navigate'&&r||fetch(e.request))));" : b;
+    await p.goto(base); await p.waitForFunction(() => navigator.serviceWorker.controller);
+    swap = now; await p.reload();
+    let keys = []; for (let i = 0; i < 40 && !(keys.length === 1 && keys[0].startsWith('anchorlog-app-')); i++) { await p.waitForTimeout(150); keys = await p.evaluate(() => caches.keys()); }
+    ok('phones on the old version move to this one by themselves', keys.length === 1 && keys[0].startsWith('anchorlog-app-'), keys.join());
+    await p.reload(); await p.waitForTimeout(300); ok('no update offered when current', !(await p.isVisible('#update')));
+    await ctx.setOffline(true); await p.reload(); ok('opens offline', await p.isVisible('#s-login'));
+    await p.goto(base + 'office.html'); ok('office page opens offline', await p.isVisible('#drop')); await ctx.setOffline(false); await p.goto(base);
+    const v = /VERSION = '([\d.]+)'/.exec(fs.readFileSync(path.join(dir, 'sw.js'), 'utf8'))[1];
+    swap = (n, b) => /\.(html|js)$/.test(n) ? b.split(v).join('9.9') : b;
+    await p.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r.update())); await p.waitForSelector('#update:not(.hide)');
+    ok('new version waits for the person', /Version (?!9\.9)/.test(await p.textContent('#s-login .ver')));
+    await p.reload(); await p.waitForSelector('#update:not(.hide)'); ok('until then the old version stays whole', !/9\.9/.test(await p.textContent('#s-login .ver')));
+    await p.click('#doUpdate'); await p.waitForFunction(() => /9\.9/.test(document.querySelector('#s-login .ver').textContent));
+    ok('Update switches to the new version', true); swap = now;
+    await ctx.close();
+  }
+
+  const run = async (fn) => { try { await fn(); } catch (e) { ok(fn.name + ' finished', false, e.message.split('\n').slice(0, 3).join(' ')); } };
+  await Promise.all([correcting, reports, lists, sending, account, dark].map(run));
+  await run(updates); // on its own: it changes what the server sends
+  ok('no page errors', !errors.length, errors.join(' | '));
+  console.log(`\n${pass} passed, ${fail} failed`);
+  await browser.close(); server.close(); process.exit(fail ? 1 : 0);
+})();

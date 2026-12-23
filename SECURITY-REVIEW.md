@@ -42,3 +42,14 @@ Scope: this static PWA (index.html, app.js, sw.js, manifest), served from GitHub
 
 ## Server-only items (cannot be fixed in a static demo)
 Server-side password hashing (Argon2id or PBKDF2) and lockout; MFA option; role-based access for supervisor, project and accounts views; server-side validation of hours and overlaps; audit log; TLS with HSTS; frame and header policies at the proxy; encrypted offline queue; token expiry and revocation; server-side CSV export; office-run password reset. These belong to the planned office server.
+
+## Version 0.8 changes
+
+- **Company lists (F12):** real names are loaded from a file on each phone and kept in its localStorage. They are never committed to this repo. F8 still applies: localStorage is plain text and shared with other sites on the same github.io origin, so the office server remains the right home for this data.
+- **Loading lists before sign-in** is offered only while the phone has no passwords on it. Loaded values are length-limited, IDs are checked against a fixed pattern, and all text goes through esc().
+- **Office and backup files** are plain JSON, not encrypted or signed. Anyone who can edit a file can change the hours in it. Every field is checked on reading, and damaged records are skipped and counted. A backup can only be restored by the supervisor it belongs to. **Server**: replaces these files.
+- **office.html** needs no sign-in, because it holds no data: it only shows files the user opens. Its CSP blocks all network connections (connect-src 'none').
+- **Corrections and removals** keep the previous values and time in the entry. This is a record for honest mistakes, not a tamper-proof audit log. **Server**: audit log.
+- **Clear all data (F13)** and changing the password now need the current password, with the same limits on wrong tries.
+- **Service worker (F14):** each version is cached whole and swapped in one step, so files from two versions never mix.
+- **Excel files** are read in the page with a 20 MB file limit and a 40 MB unpacked limit.

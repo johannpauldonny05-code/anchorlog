@@ -8,8 +8,8 @@ const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((co
 
 async function boot(storage = {}) {
   let html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
-  const js = fs.readFileSync(path.join(dir, 'app.js'), 'utf8');
-  html = html.replace('<script src="app.js" defer></script>', '');
+  const js = ['shared.js', 'app.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+  html = html.replace(/<script src=.*<\/script>|<link rel="stylesheet".*>/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://johannpauldonny05-code.github.io/anchorlog/', pretendToBeVisual: true });
   const w = dom.window;
   Object.defineProperty(w, 'crypto', { value: globalThis.crypto, configurable: true });
@@ -162,7 +162,9 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
     const q3 = $(w3, 'irataRows').textContent;
     ok('quarter totals count OT once', /Onshore on rope4 h 40%/.test(q3) && /Total10 h/.test(q3) && /Of which OT1 h/.test(q3), q3);
     const list = $(w3, 'recList').textContent;
-    ok('older entry keeps its split and is not guessed into a category', /Rope 6 h · Non-rope 1 h · OT 1 h/.test(list) && /Not categorised 8 h/.test(list) && /18 h/.test(list));
+    ok('older entry keeps its split and is not guessed into a category', /Rope 6 h · Non-rope 1 h · OT 1 h/.test(list) && /Not categorised 8 h/.test(list) && !/Onshore on rope 4 h/.test(list));
+    $(w3, 'month').value = '2026-08'; $(w3, 'month').dispatchEvent(new w3.Event('change'));
+    ok('month picker shows only that month', /Onshore on rope 4 h/.test($(w3, 'recList').textContent) && !/Not categorised/.test($(w3, 'recList').textContent));
     let csv = null;
     w3.URL.createObjectURL = (b) => { const fr = new w3.FileReader(); fr.onload = () => { csv = fr.result; }; fr.readAsText(b); return 'blob:x'; };
     w3.HTMLAnchorElement.prototype.click = function () {};

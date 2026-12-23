@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AnchorLog office</title>
+<meta name="theme-color" content="#10263F">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="stylesheet" href="app.css?v=0.8">
+<style>
+.wide{max-width:1240px;margin:0 auto}
+.top .wide{display:flex;justify-content:space-between;align-items:end;gap:16px;flex-wrap:wrap}
+.top h1{margin:0}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:14px}
+.bar select{width:auto}
+.bar .btn{margin-left:auto}
+.drop{border:2px dashed var(--line);border-radius:14px;padding:28px 16px;text-align:center;background:var(--card);margin-bottom:14px}
+.drop.over{border-color:var(--accent);background:var(--mint)}
+.drop .btn{margin:12px auto 0}
+.scroll{overflow-x:auto;padding:0}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--hair);white-space:nowrap}
+th{color:var(--muted);font-weight:600}
+td.n,th.n{text-align:right}
+tr.total td{font-weight:700;border-top:2px solid var(--line)}
+.warnlist{margin:6px 0 0;padding-left:20px}
+</style>
+</head>
+<body>
+<div class="top"><div class="wide"><div><h1>AnchorLog office</h1><div class="sub">Combine the files your supervisors send</div></div><span class="pill">Nothing is uploaded. Files are read on this computer only.</span></div></div>
+<main class="wide">
+  <div class="drop" id="drop"><strong>Drop the supervisors' office files here</strong><div class="hint">Load every supervisor's latest file. Loading a newer file updates what is already here.</div><button type="button" class="btn small" id="pick">Choose files</button><input type="file" id="files" class="hide" multiple accept=".txt,.json,text/plain" aria-label="Office files"></div>
+  <div id="msg" role="status"></div>
+  <div id="work" class="hide">
+    <div class="card scroll"><table id="loaded"></table></div>
+    <div id="warn"></div>
+    <div class="bar">
+      <select id="period" aria-label="Month or quarter"></select>
+      <div class="chips" id="views" role="group" aria-label="View"></div>
+      <button type="button" class="btn small" id="book">Download Excel</button>
+    </div>
+    <div class="card scroll" tabindex="0" role="region" aria-label="Timesheet"><table id="grid"></table></div>
+    <p class="hint">A shift counts on the day it starts. Overtime is already inside the total. Closing this page clears it, so keep the supervisors' files or the Excel download.</p>
+  </div>
+</main>
+<script src="shared.js?v=0.8" defer></script>
+<script src="office.js?v=0.8" defer></script>
+</body>
+</html>
