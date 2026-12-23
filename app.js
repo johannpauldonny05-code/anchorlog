@@ -23,9 +23,10 @@ const DEMO = { sup: {
 let SUP, EMP, PRJ, CLI;
 
 // ---------- storage ----------
-const K = { pw: 'al.passwords', logs: 'al.logs', upd: 'al.updates', sess: 'al.session', lists: 'al.lists', drafts: 'al.drafts', sent: 'al.sent', throttle: 'al.throttle' };
+const K = { pw: 'al.passwords', logs: 'al.logs', upd: 'al.updates', sess: 'al.session', lists: 'al.lists', drafts: 'al.drafts', sent: 'al.sent', throttle: 'al.throttle', tip: 'al.tip' };
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch (e) { return d; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { toast('Could not save on this phone (storage full or blocked).'); return false; } };
+// Losing an entry gets the full error screen. Losing a draft only gets a message, because it is saved on every key press.
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { if (k === K.logs || k === K.upd) showFault('storage'); else toast('Could not save on this phone. Its storage is full or blocked.'); return false; } };
 
 function useLists() { const l = load(K.lists, null) || DEMO; SUP = l.sup; EMP = l.emp; PRJ = l.prj; CLI = l.cli; }
 useLists();
@@ -40,7 +41,6 @@ const localInput = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + 
 const parseLocal = (s) => { if (!s) return null; const d = new Date(s); return isNaN(d) ? null : d; };
 const todayKey = () => dayKey(new Date());
 const fmtDay = (d) => dayKey(d) === todayKey() ? 'Today' : d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-const initials = (n) => n.replace(/[^A-Za-z ]/g, ' ').trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 const num = (v) => { const n = parseFloat(v); return isFinite(n) && n > 0 ? n : 0; };
 const supLabel = (id) => (SUP[id] ? SUP[id].name + ' (' + id + ')' : id);
 const prjName = (p) => (PRJ[p] ? PRJ[p].name : '');
@@ -52,7 +52,32 @@ const emp = (id) => EMP.find((e) => e.id === id);
 // Someone with no projects in the list can be logged on any project.
 const projectsOf = (e) => e.projects.length ? e.projects : Object.keys(PRJ);
 let tt;
-function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.remove('hide'); clearTimeout(tt); tt = setTimeout(() => t.classList.add('hide'), 2600); }
+// undo: { label, run } adds a button to the message, and the message stays longer.
+function toast(msg, undo) {
+  const t = $('toast'); t.innerHTML = '<span>' + esc(msg) + '</span>' + (undo ? '<button type="button">' + esc(undo.label) + '</button>' : '');
+  if (undo) t.querySelector('button').onclick = () => { t.classList.add('hide'); undo.run(); };
+  t.classList.add('hide'); void t.offsetWidth; t.classList.remove('hide'); // restart the slide-in
+  clearTimeout(tt); tt = setTimeout(() => t.classList.add('hide'), undo ? 6000 : 2800);
+}
+const buzz = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+const shake = (el) => { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); };
+
+// ---------- error screen ----------
+// Covers the app without leaving the screen underneath, so a filled-in form is still there afterwards.
+const FAULTS = {
+  storage: { title: 'Not saved', text: 'This phone has no room left, or it is blocking AnchorLog from saving. Free some space by deleting photos or apps, then try again. What you typed is still here.', main: 'Go back and try again' },
+  crash: { title: 'Something went wrong', text: 'AnchorLog ran into a problem on this screen. Hours and site updates you already submitted are safe on this phone.', main: 'Reload AnchorLog', reload: true }
+};
+function showFault(kind) {
+  const f = FAULTS[kind];
+  $('faultTitle').textContent = f.title; $('faultText').textContent = f.text; $('faultMain').textContent = f.main;
+  $('faultMain').onclick = () => { if (f.reload) location.reload(); else $('fault').classList.add('hide'); };
+  $('faultBackup').classList.toggle('hide', !me);
+  $('fault').classList.remove('hide'); $('faultTitle').focus(); buzz([40, 60, 40]);
+}
+$('faultBackup').onclick = () => sendFile('AnchorLog backup').catch(() => toast('Could not make the backup file.'));
+addEventListener('error', (e) => { if (e.error) showFault('crash'); });
+addEventListener('unhandledrejection', () => toast('That did not work. Please try again.'));
 // Password hashing (v2): PBKDF2-SHA256, random 16-byte salt per password, 310k iterations.
 // The v1 format (unsalted SHA-256) is only checked on sign-in, then upgraded to v2.
 const PBKDF_ITER = 310000;
@@ -81,6 +106,15 @@ function breakdownText(l) {
   if (l.v !== 2) return 'Rope ' + fmtH(l.rope) + ' · Non-rope ' + fmtH(l.nonrope) + ' · OT ' + fmtH(l.ot);
   return CATS.filter((c) => l[c.k] > 0).map((c) => c.label + ' ' + fmtH(l[c.k])).join(' · ') + (l.ot > 0 ? ' · includes OT ' + fmtH(l.ot) : '');
 }
+// A shift drawn as a length of rope, one stretch per category. The line under its end is the overtime.
+const partsOf = (l) => l.v === 2 ? CATS.map((c) => [c.k, l[c.k] || 0, c.label]) : [['old', entryHours(l), 'Not categorised']];
+function ropeHtml(l, cls = '', style = '') {
+  const tot = l.total || entryHours(l);
+  return '<span class="ropewrap ' + cls + '" style="' + style + '" aria-hidden="true"><span class="rope">' + partsOf(l).filter(([, h]) => h > 0).map(([k, h]) => '<i class="k-' + k + '" style="--h:' + h + '"></i>').join('') + '</span>' + (l.ot > 0 && tot ? '<u style="width:' + Math.min(100, l.ot / tot * 100) + '%"></u>' : '') + '</span>';
+}
+const keyHtml = (l) => partsOf(l).filter(([, h]) => h > 0).map(([k, h, t]) => '<span class="key"><i class="sw k-' + k + '"></i>' + t + ' ' + fmtH(h) + '</span>').join('') + (l.ot > 0 ? '<span class="key"><i class="otk"></i>Overtime ' + fmtH(l.ot) + '</span>' : '');
+const COIL = '<svg class="coil" viewBox="0 0 120 84" fill="none" stroke="currentColor" stroke-width="5" aria-hidden="true"><ellipse cx="56" cy="46" rx="42" ry="28"/><ellipse cx="56" cy="46" rx="31" ry="19"/><ellipse cx="56" cy="46" rx="20" ry="10"/><path d="M50 14c-5 20-5 44 0 64M61 14c5 20 5 44 0 64M96 56c6 10 12 14 20 14"/></svg>';
+const emptyHtml = (title, text) => '<div class="empty">' + COIL + '<strong>' + title + '</strong><p>' + text + '</p></div>';
 // What still needs fixing before a split can be submitted; empty when it is valid.
 function splitProblems(total, split, ot) {
   const p = [];
@@ -98,7 +132,8 @@ let quarter = ''; // quarter shown in Records, e.g. '2026-Q3'
 let month = ''; // month shown in Records, e.g. '2026-08'
 let editing = null; // id of the hour entry being corrected
 let updEditing = null; // id of the site report being corrected
-let removing = null; // id of the entry whose "Remove" question is open
+let opened = null; // id of the entry shown in full
+let day = null; // day shown on the first screen, e.g. '2026-08-03'; null means today
 
 // seed sample entries on first run so lists aren't empty
 if (!localStorage.getItem(K.logs)) {
@@ -114,44 +149,56 @@ if (!localStorage.getItem(K.logs)) {
 
 // ---------- navigation ----------
 // Ghost loaders: placeholder shapes shown briefly while a screen's content loads.
-const SK_MS = 450;
-const skRow = () => '<div class="entry" aria-hidden="true"><span class="sk av"></span><div class="grow"><span class="sk" style="width:55%;height:14px"></span><span class="sk" style="width:80%"></span><span class="sk" style="width:40%"></span></div><div class="h"><span class="sk" style="width:44px;height:18px;margin-left:auto"></span><span class="sk" style="width:60px"></span></div></div>';
+const SK_MS = 300;
+const skRow = () => '<div class="entry" aria-hidden="true" style="padding:12px 0"><span class="sk" style="width:55%;height:18px"></span><span class="sk" style="width:75%"></span><span class="sk"></span></div>';
 const skRows = (n) => Array.from({ length: n }, skRow).join('');
-const skCard = (n) => '<div class="card" aria-hidden="true"><span class="sk" style="width:60%;height:16px"></span><span class="sk" style="width:85%;margin-bottom:10px"></span>' + skRows(n) + '</div>';
-const SKELETONS = {
-  home: {},
-  log: { todayLogs: () => skRows(2) },
-  bulk: {},
-  update: { recentUpd: () => skRows(2) },
-  setup: {},
-  records: { recList: () => skCard(2) + skCard(1) }
-};
+const SKELETONS = { home: { crew: () => skRows(3) }, update: { recentUpd: () => skRows(2) }, records: { recList: () => skRows(4) } };
 const RENDER = { home: () => renderHome(), log: () => renderLog(), bulk: () => renderBulk(), update: () => renderUpd(), records: () => renderRecords(), setup: () => renderSetup() };
-let loadToken = 0;
+const TABS = ['home', 'records', 'setup'], ORDER = ['login', 'home', 'records', 'setup'];
+let loadToken = 0, screen = '';
 function go(name) {
   if (editing && name !== 'log') { resetLog(); restoreDraft('log'); } // leaving a correction drops it
   if (updEditing && name !== 'update') { resetUpd(); restoreDraft('upd'); }
-  removing = null;
-  const token = ++loadToken;
-  document.querySelectorAll('.screen').forEach((s) => { s.classList.toggle('on', s.id === 's-' + name); s.classList.remove('loading'); s.removeAttribute('aria-busy'); });
+  $('toast').classList.add('hide');
+  const token = ++loadToken, from = screen, sk = SKELETONS[name] || {}, scr = $('s-' + name);
+  screen = name;
+  document.querySelectorAll('.screen').forEach((s) => { s.classList.toggle('on', s === scr); s.classList.remove('loading', 'from-left', 'swap'); s.removeAttribute('aria-busy'); });
+  // Forward slides in from the right, back from the left. Log hours and Bulk log swap in place.
+  if (['log', 'bulk'].includes(from) && ['log', 'bulk'].includes(name)) scr.classList.add('swap');
+  else if (ORDER.includes(name) && (!ORDER.includes(from) || ORDER.indexOf(name) < ORDER.indexOf(from))) scr.classList.add('from-left');
+  document.body.dataset.screen = name;
+  $('tabbar').classList.toggle('hide', !me || !TABS.includes(name));
+  $('tabbar').querySelectorAll('[data-go]').forEach((b) => { if (b.dataset.go === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  trackBack(name);
   window.scrollTo(0, 0);
   if (!RENDER[name]) return;
-  const scr = $('s-' + name), sk = SKELETONS[name];
+  if (name === 'update' && !updTouched) prefillUpd();
+  if (name === 'bulk' && !$('bProject').value) resetBulk(); // untouched form: start again from today's date
+  RENDER[name](); // everything is usable at once; only the lists wait
+  if (!Object.keys(sk).length) return;
   scr.classList.add('loading'); scr.setAttribute('aria-busy', 'true');
   Object.keys(sk).forEach((id) => { $(id).innerHTML = sk[id](); });
-  if (name === 'update' && !updTouched) prefillUpd(); // fields fill at once; only the list waits
-  if (name === 'bulk' && !$('bProject').value) resetBulk(); // untouched form: start again from today's date
-  if (name === 'log' || name === 'bulk' || name === 'update' || name === 'setup') { RENDER[name](); Object.keys(sk).forEach((id) => { $(id).innerHTML = sk[id](); }); } // form is usable at once; only the list waits
   setTimeout(() => {
     if (token !== loadToken) return;
     RENDER[name]();
     scr.classList.remove('loading'); scr.removeAttribute('aria-busy');
   }, SK_MS);
 }
+// The phone's own back button or swipe returns to the first screen instead of closing the app.
+let skipPop = false;
+const rootScreen = () => me ? 'home' : 'login';
+function trackBack(name) {
+  const deep = !!(history.state && history.state.deep);
+  if (name !== rootScreen()) { if (!deep) history.pushState({ deep: true }, ''); } else if (deep) { skipPop = true; history.back(); }
+}
+addEventListener('popstate', () => { if (skipPop) { skipPop = false; return; } if ($('sheet').open) $('sheet').close(); if (screen !== rootScreen()) go(rootScreen()); });
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-go]'); if (!b) return;
+  const to = b.dataset.go;
   if (b.dataset.reset) resetLog();
-  go(b.dataset.go);
+  if (to === 'home' && b.closest('#tabbar')) day = null;
+  if (to === 'log' || to === 'bulk') useDay(to);
+  go(to);
 });
 
 // ---------- login ----------
@@ -169,7 +216,25 @@ function setMode(m) {
   $('forgot').classList.toggle('hide', c);
   msg('');
 }
-function msg(t, ok) { $('loginMsg').innerHTML = t ? '<div class="' + (ok ? 'ok' : 'err') + '">' + esc(t) + '</div>' : ''; }
+function msg(t, ok) { $('loginMsg').innerHTML = t ? '<div class="' + (ok ? 'ok' : 'err shake') + '" role="alert">' + esc(t) + '</div>' : ''; if (t && !ok) buzz(40); }
+const lockText = (ms) => 'Too many wrong attempts. Wait ' + Math.ceil(ms / 1000) + ' seconds and try again.';
+// Counts the wait down on the button, so nobody has to guess when to try again.
+let lockT;
+function showLock(id) {
+  clearInterval(lockT);
+  const tick = () => {
+    const left = throttleOf(id).until - Date.now(), here = normId($('supId').value) === id && mode === 'signin';
+    if (left <= 0 || !here) { clearInterval(lockT); $('loginBtn').disabled = false; $('loginBtn').textContent = mode === 'create' ? 'Create password and sign in' : 'Sign in'; if (left <= 0 && here) msg(''); return; }
+    const sec = Math.ceil(left / 1000); $('loginBtn').disabled = true; $('loginBtn').textContent = 'Try again in ' + Math.floor(sec / 60) + ':' + pad(sec % 60);
+  };
+  tick(); lockT = setInterval(tick, 500);
+}
+function wrongLogin(id) {
+  recordFail(id);
+  const st = throttleOf(id), left = MAX_FAILS - st.n;
+  msg('ID or password is wrong.' + (left > 0 && left <= 2 ? ' ' + plural(left, 'try', 'tries') + ' left before a 30 second wait.' : ''));
+  if (st.until > Date.now()) showLock(id);
+}
 $('switchMode').onclick = () => setMode(mode === 'create' ? 'signin' : 'create');
 $('showPw').onclick = () => { const p = $('pw'), show = p.type === 'password'; p.type = show ? 'text' : 'password'; $('pw2').type = p.type; $('showPw').textContent = show ? 'Hide' : 'Show'; };
 // Self-service reset removed: it let anyone holding the phone wipe a password without proving who they are.
@@ -200,16 +265,16 @@ $('loginForm').onsubmit = async (e) => {
       pws[id] = await newRecord(pw); save(K.pw, pws);
     } else {
       const st = throttleOf(id);
-      if (st.until > Date.now()) { msg('Too many wrong attempts. Wait ' + Math.ceil((st.until - Date.now()) / 1000) + ' seconds and try again.'); return; }
+      if (st.until > Date.now()) { msg(lockText(st.until - Date.now())); showLock(id); return; }
       const pws = load(K.pw, {}), rec = SUP[id] ? pws[id] : null;
       // Same message for unknown ID, missing password and wrong password: no account enumeration.
-      if (!rec) { msg('ID or password is wrong.'); recordFail(id); return; }
-      if (!(await matches(id, pw, rec))) { recordFail(id); msg('ID or password is wrong.'); return; }
+      if (!rec) { wrongLogin(id); return; }
+      if (!(await matches(id, pw, rec))) { wrongLogin(id); return; }
       if (typeof rec === 'string') { pws[id] = await newRecord(pw); save(K.pw, pws); } // upgrade v1 -> v2
     }
   } catch (err) { msg(err.message || 'Sign-in failed.'); return; }
-  clearFails(id);
-  me = id;
+  clearFails(id); clearInterval(lockT); $('loginBtn').disabled = false; msg('');
+  me = id; day = null;
   const keep = $('keep').checked;
   const sess = JSON.stringify({ id, exp: Date.now() + (keep ? 7 * 86400000 : 12 * 3600000) });
   try { (keep ? localStorage : sessionStorage).setItem(K.sess, sess); (keep ? sessionStorage : localStorage).removeItem(K.sess); } catch (err) {}
@@ -219,34 +284,69 @@ $('loginForm').onsubmit = async (e) => {
 };
 $('signOut').onclick = () => { try { localStorage.removeItem(K.sess); sessionStorage.removeItem(K.sess); } catch (e) {} editing = null; updEditing = null; me = null; setMode('signin'); go('login'); };
 
-// ---------- home ----------
+// ---------- first screen: one day of the crew ----------
 function todays(list) { return list.filter((x) => dayKey(new Date(x.at)) === todayKey()); }
+const shownDay = () => day || todayKey();
+const startDay = (l) => dayKey(new Date(l.start));
+const noon = (k) => new Date(k + 'T12:00');
+// A new form starts on the day being looked at. A form already in use is left alone.
+function useDay(kind) {
+  const [a, b] = kind === 'log' ? ['start', 'end'] : ['bStart', 'bEnd'];
+  if (editing || draftNote[kind] || (kind === 'log' ? sel : $('bProject').value)) return;
+  if (kind === 'bulk') resetBulk();
+  [a, b].forEach((k) => { $(k).value = shownDay() + 'T' + (k === a ? '07:00' : '17:00'); });
+}
+function renderWeek(mine) {
+  $('week').innerHTML = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(); d.setDate(d.getDate() - 6 + i);
+    const k = dayKey(d), h = categoryTotals(mine.filter((l) => startDay(l) === k)).total;
+    return '<button type="button" data-day="' + k + '" aria-pressed="' + (k === shownDay()) + '" aria-label="' + d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + ', ' + (h ? fmtH(h) : 'no hours') + '">' + d.toLocaleDateString('en-GB', { weekday: 'short' }) + '<b>' + d.getDate() + '</b><i>' + (h ? fmtH(h) : '–') + '</i></button>';
+  }).join('');
+}
+// Everyone's shift on one clock, so gaps and late finishes stand out.
+function boardHtml(logs, k) {
+  const zero = new Date(k + 'T00:00'), hour = (iso) => (new Date(iso) - zero) / 3600000;
+  let lo = Math.min(6, ...logs.map((l) => Math.floor(hour(l.start)))), hi = Math.max(18, ...logs.map((l) => Math.ceil(hour(l.end))));
+  const step = hi - lo > 14 ? 4 : 3; lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const at = (h) => (h - lo) / (hi - lo) * 100, marks = []; for (let h = lo; h <= hi; h += step) marks.push(h);
+  return '<div class="axis" aria-hidden="true">' + marks.map((h) => '<span style="left:' + at(h) + '%">' + pad(((h % 24) + 24) % 24) + '</span>').join('') + '</div>' +
+    logs.map((l, i) => entryHtml(l, true, '<span class="track" style="--g:' + step / (hi - lo) * 100 + '%;--l:' + at(hour(l.start)) + '%;--w:' + (at(hour(l.end)) - at(hour(l.start))) + '%;--n:' + Math.min(i, 8) + '">' + ropeHtml(l) + '</span>')).join('');
+}
 function renderHome() {
-  const s = SUP[me];
-  $('hInit').textContent = initials(s.name);
-  $('t-home').textContent = 'Welcome, ' + s.name;
-  $('hSub').textContent = me + ' · ' + s.site;
-  $('hDate').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-  const logs = todays(myLogs());
-  const ups = todays(load(K.upd, [])).filter((u) => u.by === me);
-  const hrs = logs.reduce((a, l) => a + entryHours(l), 0);
-  $('hHours').textContent = logs.length ? logs.length + ' logged by you today' : 'Nothing logged by you today';
-  $('hUpd').textContent = ups.length ? 'Sent today at ' + fmtT(new Date(ups[ups.length - 1].at)) : 'Not sent today';
-  $('gE').textContent = logs.length; $('gH').textContent = Math.round(hrs * 10) / 10; $('gU').textContent = ups.length ? 'Sent' : 'No';
-  $('hFoot').textContent = 'Everything you submit is saved under your name, ' + supLabel(me) + '.';
+  const s = SUP[me], k = shownDay(), today = k === todayKey(), mine = myLogs(), logs = mine.filter((l) => startDay(l) === k).sort((a, b) => a.start.localeCompare(b.start));
+  $('hWho').textContent = s.name; $('hSub').textContent = me + ' · ' + s.site;
+  $('t-home').textContent = (today ? 'Today, ' : '') + noon(k).toLocaleDateString('en-GB', today ? { day: 'numeric', month: 'long' } : { weekday: 'long', day: 'numeric', month: 'long' });
+  renderWeek(mine);
+  const t = { v: 2, ...categoryTotals(logs) }, people = new Set(logs.map((l) => l.empId)).size;
+  $('dayTotal').textContent = logs.length ? plural(people, 'person', 'people') + ', ' + fmtH(t.total) : 'Nobody logged yet' + (today ? ' today' : '');
+  $('dayKeys').innerHTML = logs.length ? keyHtml(t) + (t.old ? '<span class="key"><i class="sw k-old"></i>Not categorised ' + fmtH(t.old) + '</span>' : '') : '';
   renderRepeat();
+  const offer = !$('repeat').classList.contains('hide');
+  $('crew').after($('hSend')); $(logs.length ? 'hSend' : 'dayTotal').after($('repeat')); // the crew offer drops below once someone is logged
+  $('crew').innerHTML = logs.length ? boardHtml(logs, k) : offer ? '' : emptyHtml('Start with the crew', 'Tap Log hours for one person, or Bulk log for the whole crew.');
+  const ups = load(K.upd, []).filter((u) => u.by === me && u.date === k);
+  $('hUpd').textContent = ups.length ? 'Saved ' + fmtT(new Date(ups[ups.length - 1].at)) : 'Not done yet';
+  $('hFoot').textContent = 'Everything is saved under your name.';
   const n = unsent().length;
-  $('hSend').textContent = n ? plural(n, 'record') + ' not sent to the office yet' : '';
+  $('hSend').innerHTML = '<span>' + plural(n, 'record') + ' not sent to the office yet</span>' + ARROW; $('hSend').classList.toggle('hide', !n);
   installTip();
 }
+const ARROW = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+$('week').onclick = (e) => { const b = e.target.closest('[data-day]'); if (!b) return; day = b.dataset.day === todayKey() ? null : b.dataset.day; opened = null; renderHome(); $('week').querySelector('[aria-pressed=true]').focus({ preventScroll: true }); };
+function showSignal(changed) {
+  $('offline').classList.toggle('hide', navigator.onLine !== false);
+  if (changed && navigator.onLine) toast('Back online.');
+}
+addEventListener('online', () => showSignal(true)); addEventListener('offline', () => showSignal(true)); showSignal();
 function installTip() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   const el = $('installTip');
-  if (standalone) { el.classList.add('hide'); return; }
+  if (standalone || load(K.tip, false)) { el.classList.add('hide'); return; }
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  el.innerHTML = ios ? '<strong>Add AnchorLog to your home screen:</strong> in Safari tap the Share button, then "Add to Home Screen".'
-    : '<strong>Install AnchorLog:</strong> open the browser menu (⋮) and tap "Install app" or "Add to Home screen".' + (deferred ? '<button class="btn small" id="doInstall">Install now</button>' : '');
+  el.innerHTML = '<div class="grow">' + (ios ? 'Put AnchorLog on your home screen: tap Share in Safari, then "Add to Home Screen".'
+    : 'Install AnchorLog: open the browser menu (⋮) and tap "Install app" or "Add to Home screen".' + (deferred ? '<button class="btn small" id="doInstall">Install now</button>' : '')) + '</div><button type="button" class="link" id="hideTip">Hide</button>';
   el.classList.remove('hide');
+  $('hideTip').onclick = () => { save(K.tip, true); el.classList.add('hide'); };
   const b = $('doInstall'); if (b) b.onclick = async () => { deferred.prompt(); await deferred.userChoice; deferred = null; installTip(); };
 }
 let deferred = null;
@@ -263,25 +363,26 @@ function resetLog() {
   fillProjects();
 }
 function duration() { const a = parseLocal($('start').value), b = parseLocal($('end').value); return a && b ? (b - a) / 3600000 : 0; }
+const levelTag = (e) => '<span class="lv">' + esc({ Manager: 'Mgr', Other: 'Oth' }[e.level] || e.level || '–') + '</span>';
 function renderSearch() {
   const q = $('q').value.trim().toLowerCase();
   const m = q ? EMP.filter((e) => e.name.toLowerCase().includes(q) || e.id.toLowerCase().includes(q)).slice(0, 5) : [];
-  $('results').innerHTML = m.map((e) => '<button type="button" role="option" data-emp="' + esc(e.id) + '"><span class="av">' + esc(initials(e.name)) + '</span><span><strong>' + esc(e.name) + '</strong><small>' + esc(e.id) + ' · ' + esc(e.role) + '</small></span></button>').join('');
+  $('results').innerHTML = m.map((e) => '<button type="button" role="option" data-emp="' + esc(e.id) + '">' + levelTag(e) + '<span><strong>' + esc(e.name) + '</strong><small>' + esc(e.id) + ' · ' + esc(e.role) + '</small></span></button>').join('');
   $('results').classList.toggle('hide', !m.length);
   $('noMatch').classList.toggle('hide', !q || m.length > 0);
 }
 // People this supervisor logged most recently, one tap away.
 function renderRecent() {
   const ids = [...new Set(myLogs().sort((a, b) => b.at.localeCompare(a.at)).map((l) => l.empId))].filter(emp).slice(0, 4);
-  $('recentEmp').innerHTML = ids.length ? '<span class="hint">Recent</span>' + ids.map((id) => '<button type="button" class="chip" data-emp="' + esc(id) + '">' + esc(emp(id).name) + '</button>').join('') : '';
+  $('recentEmp').innerHTML = ids.length && !$('q').value.trim() ? '<span class="hint">Logged recently</span>' + ids.map((id) => '<button type="button" data-emp="' + esc(id) + '">' + levelTag(emp(id)) + '<span><strong>' + esc(emp(id).name) + '</strong><small>' + esc(id) + ' · ' + esc(emp(id).role) + '</small></span></button>').join('') : '';
 }
 $('recentEmp').onclick = (e) => { const b = e.target.closest('[data-emp]'); if (b) pickEmp(b.dataset.emp); };
 let searchT;
 $('q').oninput = () => {
-  clearTimeout(searchT);
+  clearTimeout(searchT); renderRecent();
   if (!$('q').value.trim()) { renderSearch(); return; }
   $('noMatch').classList.add('hide');
-  $('results').innerHTML = Array.from({ length: 3 }, () => '<div class="emp" aria-hidden="true" style="padding:10px 12px;border-bottom:1px solid var(--hair)"><span class="sk av"></span><div class="grow"><span class="sk" style="width:50%;height:14px"></span><span class="sk" style="width:70%"></span></div></div>').join('');
+  $('results').innerHTML = Array.from({ length: 3 }, () => '<div aria-hidden="true" style="padding:10px 0"><span class="sk" style="width:50%;height:18px"></span><span class="sk" style="width:70%"></span></div>').join('');
   $('results').classList.remove('hide');
   searchT = setTimeout(renderSearch, 250);
 };
@@ -298,9 +399,8 @@ function renderEmp() {
   $('empSearch').classList.toggle('hide', !!e);
   $('empCard').classList.toggle('hide', !e);
   if (!e) return;
-  $('empCard').innerHTML = '<div class="emp"><span class="av">' + esc(initials(e.name)) + '</span><div class="grow"><strong>' + esc(e.name) + '</strong><div class="hint">' + esc(e.id) + '</div></div><button type="button" class="link" id="chgEmp">Change</button></div>' +
-    '<div class="kv">' + [['Designation', e.role], ['IRATA level', e.level], ['Department', e.dept], ['Shift', e.shift], ['Pay type', e.pay]].filter(([, v]) => v).map(([k, v]) => '<div><span>' + k + '</span>' + esc(v) + '</div>').join('') + '</div>' +
-    '<div style="margin-top:12px"><span class="hint">Assigned projects</span><div>' + (e.projects.length ? e.projects.map((p) => '<span class="tag">' + esc(p) + ' · ' + esc(prjName(p)) + '</span>').join('') : '<span class="tag">Any project</span>') + '</div></div>';
+  $('empCard').innerHTML = '<div class="person">' + levelTag(e) + '<div class="grow"><h3>' + esc(e.name) + '</h3><span class="hint">' + esc(e.id) + '</span></div><button type="button" class="link" id="chgEmp">Change</button></div>' +
+    '<p class="facts">' + [e.role, e.dept, e.shift, e.pay].filter(Boolean).map(esc).join(' · ') + '</p>';
   $('chgEmp').onclick = () => { sel = null; $('q').value = ''; fillProjects(); renderLog(); $('q').focus(); };
 }
 function fillProjects() {
@@ -318,100 +418,180 @@ function fillClients() {
   $('client').innerHTML = '<option value="">' + (p ? 'Select client' : 'Select a project first') + '</option>' + ids.map((c) => '<option value="' + esc(c) + '">' + esc(both(c, cliName(c))) + '</option>').join('');
   $('client').disabled = !p;
   if (ids.length === 1) $('client').value = ids[0]; else if (ids.includes(cur)) $('client').value = cur;
-  $('clientHint').textContent = !p ? '' : ids.length === 1 ? 'Filled in: this project has one client.' : 'This project has ' + ids.length + ' clients.';
 }
+// Up to six choices are shown as rows to tap; longer lists use the phone's own picker. The select holds the value either way.
+const openPick = {};
+// Leaves the page alone when nothing changed, so rows do not replay their entrance on every key press.
+const put = (el, html) => { if (el.shown !== html) { el.innerHTML = html; el.shown = html; } };
+function pickRows(id, nameOf) {
+  const box = $(id + 'Box'), s = $(id), opts = [...s.options].map((o) => o.value).filter(Boolean), rows = opts.length > 0 && opts.length <= 6;
+  s.classList.toggle('hide', rows);
+  if (!rows) { put(box, ''); return; }
+  const only = s.value && !openPick[id];
+  put(box, opts.filter((v) => !only || v === s.value).map((v) => '<button type="button" class="opt" data-opt="' + id + '" data-v="' + esc(v) + '" aria-pressed="' + (v === s.value) + '"><span class="dot"></span><span class="grow"><strong>' + esc(nameOf(v) || v) + '</strong><span class="hint">' + (nameOf(v) ? esc(v) : '') + '</span></span>' + (only && opts.length > 1 ? '<em>Change</em>' : '') + '</button>').join(''));
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-opt]'); if (!b) return;
+  const id = b.dataset.opt, s = $(id), same = s.value === b.dataset.v;
+  openPick[id] = same && !openPick[id];
+  if (!same) s.value = b.dataset.v;
+  if (!same) s.dispatchEvent(new Event('change', { bubbles: true })); else if (id[0] === 'b') renderBulk(); else renderLog();
+  const again = $(id + 'Box').querySelector('[aria-pressed=true]'); if (again) again.focus({ preventScroll: true });
+});
 $('project').onchange = () => { fillClients(); renderLog(); };
 $('client').onchange = renderLog;
 ['start', 'end'].forEach((k) => $(k).oninput = () => { const d = duration(); if (d > 0) $('slider').value = Math.min(16, Math.max(0.5, Math.round(d * 2) / 2)); renderLog(); });
 $('slider').oninput = () => { const a = parseLocal($('start').value); if (!a) return; $('end').value = localInput(new Date(a.getTime() + $('slider').value * 3600000)); renderLog(); };
-[...CATS.map((c) => c.k), 'ot'].forEach((k) => $(k).oninput = renderLog);
+$('split').oninput = renderLog;
 $('remarks').oninput = () => { $('rc').textContent = $('remarks').value.length + ' / 500 characters'; renderLog(); };
 function check() {
   const d = duration(), split = {}, ot = num($('ot').value);
   CATS.forEach((c) => { split[c.k] = num($(c.k).value); });
   const sum = sumCats(split);
-  const problems = [];
-  if (!sel) problems.push('choose an employee');
-  if (d <= 0) problems.push('fix the working time');
-  else if (d > 24) problems.push('keep the shift under 24 hours');
-  else problems.push(...splitProblems(d, split, ot));
+  const problems = [], need = (at, t) => problems.push({ at, t });
+  if (!sel) need('#sPerson', 'choose an employee');
+  if (d <= 0) need('#sTime', 'fix the working time');
+  else if (d > 24) need('#sTime', 'keep the shift under 24 hours');
+  else splitProblems(d, split, ot).forEach((t) => need('#sSplit', t));
   const a = parseLocal($('start').value), b = parseLocal($('end').value);
-  if (d > 0 && startsLate(a)) problems.push(LATE);
+  if (d > 0 && startsLate(a)) need('#sTime', LATE);
   const clash = sel && clashOf(sel, { a, b, d }, liveLogs(), editing);
-  if (clash) problems.push('change the time (already logged)');
-  if (!$('project').value) problems.push('pick a project');
-  if (!$('client').value) problems.push('pick a client');
+  if (clash) need('#sTime', 'change the time (already logged)');
+  if (!$('project').value) need('#sProject', 'pick a project');
+  if (!$('client').value) need('#sProject', 'pick a client');
   return { d, split, ot, sum, problems, clash };
 }
 const LATE = 'choose a start time that is not after today';
 const startsLate = (a) => dayKey(a) > todayKey();
-// Buttons that put the hours still missing into one category.
-const fillHtml = (c) => {
-  const left = round2(c.d - c.sum);
-  return c.d > 0 && c.d <= 24 && left > 0 ? '<span class="hint">Put ' + (c.sum ? 'the missing ' : 'all ') + fmtH(left) + ' in</span>' + CATS.map((x) => '<button type="button" class="chip mini" data-fill="' + x.k + '">' + x.label + '</button>').join('') : '';
-};
-function putRest(input, c) { input.value = round2(num(input.value) + c.d - c.sum); input.dispatchEvent(new Event('input', { bubbles: true })); }
-function showBreakdown(el, c) {
-  const good = c.d > 0 && Math.abs(c.sum - c.d) < 0.001;
-  el.className = 'sum ' + (good ? 'good' : 'bad');
-  el.textContent = good ? '✓ Categories match total: ' + fmtH(c.sum) : c.sum === 0 ? 'Enter hours in one or more categories (' + fmtH(0) + ' of ' + fmtH(Math.max(c.d, 0)) + ')' : (c.sum > c.d ? 'Too many hours: ' : 'Missing hours: ') + fmtH(c.sum) + ' of ' + fmtH(Math.max(c.d, 0)) + ' (' + (c.sum > c.d ? '+' : '−') + fmtH(Math.abs(c.d - c.sum)) + ')';
+// The line above the submit button: the next thing to do, and a tap goes there.
+function showNext(id, problems, ready) {
+  const b = $(id), p = problems[0];
+  b.textContent = p ? 'Next: ' + p.t : ready; b.dataset.at = p ? p.at : ''; b.disabled = !p;
 }
+const listText = (problems) => problems.map((p) => p.t).join(', ');
+function jump(b) {
+  const el = b.dataset.at && document.querySelector(b.dataset.at); if (!el) return;
+  const box = el.closest('.sec') || el;
+  el.scrollIntoView({ block: el === box ? 'start' : 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash');
+}
+// A greyed-out submit button lets the tap through to here, so tapping it explains what is missing.
+document.addEventListener('click', (e) => {
+  const bar = e.target.closest('.action'); if (!bar || !e.target.matches('.next, .action')) return;
+  const n = bar.querySelector('.next'); if (n.disabled) return;
+  if (e.target === bar) { shake(n); buzz(30); }
+  jump(n);
+});
+function putRest(input, c) { input.value = round2(num(input.value) + c.d - c.sum); input.dispatchEvent(new Event('input', { bubbles: true })); }
+// Updates the rope, the running total and the "put the rest here" labels of one set of hours.
+function showBreakdown(box, c) {
+  const d = Math.max(c.d, 0), left = round2(d - c.sum), good = c.d > 0 && Math.abs(c.sum - c.d) < 0.001, el = box.querySelector('[data-bd]'), can = c.d > 0 && c.d <= 24 && left > 0;
+  if (good && el.classList.contains('bad')) buzz(15);
+  el.className = 'sum ' + (good ? 'good' : c.sum > d ? 'bad' : c.sum ? 'bad' : '');
+  el.textContent = good ? 'All ' + fmtH(c.sum) + ' accounted for' : c.sum > d ? 'Too many hours: ' + fmtH(c.sum) + ' of ' + fmtH(d) + ', take off ' + fmtH(-left) : c.sum ? 'Missing hours: ' + fmtH(c.sum) + ' of ' + fmtH(d) + ', ' + fmtH(left) + ' to go' : 'Share out ' + fmtH(d) + '. Tap a kind of work to put it all there.';
+  const set = (i, h) => { i.style.setProperty('--h', h); i.classList.toggle('z', !(h > 0)); };
+  CATS.forEach((x) => set(box.querySelector('.rope .k-' + x.k), c.split[x.k])); set(box.querySelector('.rope .k-rest'), Math.max(left, 0));
+  box.querySelector('.ropewrap u').style.width = d ? Math.min(100, c.ot / Math.max(d, c.sum) * 100) + '%' : 0;
+  box.querySelectorAll('[data-fill]').forEach((b) => { b.disabled = !can; b.querySelector('small').textContent = can ? '+ ' + fmtH(left) : ''; });
+  box.querySelector('[data-oterr]').classList.toggle('hide', !(c.d > 0 && c.ot > c.d + 0.001));
+}
+const stepperHtml = (v, k, label, id) => '<span class="stepper"><button type="button" data-step="-1" aria-label="Less ' + label + '">−</button><input data-f="' + k + '"' + (id ? ' id="' + k + '"' : '') + ' value="' + esc(v[k]) + '" type="number" inputmode="decimal" min="0" step="0.5" placeholder="0" aria-label="' + label + ' hours"><button type="button" data-step="1" aria-label="More ' + label + '">+</button></span>';
+// The five IRATA categories, their running total and OT. Used for one person, for a group and for each adjusted person.
+function hoursHtml(v, ids) {
+  return '<div class="ropewrap" aria-hidden="true"><div class="rope big">' + CATS.map((c) => '<i class="z k-' + c.k + '" style="--h:0"></i>').join('') + '<i class="k-rest" style="--h:1"></i></div><u style="width:0;margin-top:-5px;margin-bottom:8px"></u></div><p class="sum" data-bd' + (ids ? ' id="bd"' : '') + ' role="status"></p>' +
+    CATS.map((c) => '<div class="split"><button type="button" class="put" data-fill="' + c.k + '"><i class="sw k-' + c.k + '"></i><span>' + c.label + '<small></small></span></button>' + stepperHtml(v, c.k, c.label, ids) + '</div>').join('') +
+    '<div class="split ot"><span class="put"><i class="sw otsw"></i><span>Overtime<small>Part of the total</small></span></span>' + stepperHtml(v, 'ot', 'Overtime', ids) + '</div><div class="err hide" data-oterr' + (ids ? ' id="otErr"' : '') + '>Overtime can\'t be more than the total time.</div>';
+}
+$('split').innerHTML = hoursHtml(Object.fromEntries([...CATS.map((c) => c.k), 'ot'].map((k) => [k, ''])), true);
+// The big times and dates are text; the phone's own date and time picker sits invisibly on top.
+function paintTiles() {
+  document.querySelectorAll('.tile').forEach((t) => {
+    const i = t.querySelector('input'), d = i.type === 'time' ? null : parseLocal(i.value);
+    t.querySelector('b').textContent = i.type === 'time' ? i.value || '--:--' : d ? fmtT(d) : '--:--';
+    if (t.querySelector('em')) t.querySelector('em').textContent = d ? fmtDay(d) : 'Pick a time';
+  });
+}
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('.tile'); if (t && matchMedia('(hover: hover)').matches) { try { t.querySelector('input').showPicker(); } catch (err) {} }
+  const s = e.target.closest('[data-step]'); if (!s) return;
+  const i = s.parentNode.querySelector('input'), by = +s.dataset.step, own = s.closest('[data-own]');
+  let add = by;
+  if (by > 0 && CATS.some((c) => c.k === i.dataset.f)) { // finish on the exact total, e.g. a last half hour
+    const c = own ? personHours(own.dataset.own) : s.closest('#bHours') ? hoursOf(groupHours()) : check(), left = round2(c.d - c.sum);
+    if (left > 0 && left < 1) add = left;
+  }
+  i.value = round2(Math.max(0, num(i.value) + add)) || ''; i.dispatchEvent(new Event('input', { bubbles: true }));
+});
+const paintSlider = (id) => { const s = $(id); s.style.setProperty('--p', (s.value - 0.5) / 15.5 * 100 + '%'); };
 function renderLog() {
-  $('lToday').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-  $('lBy').textContent = 'Logged by ' + supLabel(me);
+  $('lBy').textContent = 'Saved under ' + supLabel(me);
   renderEmp();
   const c = check();
   $('timeErr').classList.toggle('hide', c.d > 0);
   $('durLabel').textContent = c.d > 0 ? fmtH(c.d) : '–';
-  $('mustAdd').textContent = c.d > 0 ? 'Must add up to ' + fmtH(c.d) : '';
-  showBreakdown($('bd'), c); $('fill').innerHTML = fillHtml(c);
-  $('clash').textContent = c.clash ? clashText(c.clash) + '. Change the time, or correct that entry instead.' : '';
+  showBreakdown($('split'), c); paintTiles(); paintSlider('slider');
+  $('clash').innerHTML = c.clash ? esc(clashText(c.clash)) + '. Change the time, or correct that entry instead.' + (c.clash.by === me ? '<br><button type="button" class="link" data-see="' + esc(c.clash.id) + '">Open that entry</button>' : '') : '';
   $('clash').classList.toggle('hide', !c.clash);
+  pickRows('project', prjName); pickRows('client', cliName);
+  $('clientWrap').classList.toggle('hide', !$('project').value);
   $('t-log').textContent = editing ? 'Correct entry' : 'Log hours';
-  $('cancelEdit').classList.toggle('hide', !editing); $('todayCard').classList.toggle('hide', !!editing);
+  $('cancelEdit').classList.toggle('hide', !editing); $('lSwitch').classList.toggle('hide', !!editing);
   $('submitLog').textContent = editing ? 'Save correction' : 'Submit hours';
   showWhen('start', 'end', 'logWhen'); showDraftNote('log');
   renderRecent();
   if (!editing && (sel || c.sum > 0 || $('remarks').value.trim())) saveDraft('log');
-  $('otErr').classList.toggle('hide', !(c.d > 0 && c.ot > c.d + 0.001));
   $('submitLog').disabled = c.problems.length > 0;
-  $('submitHint').textContent = c.problems.length ? 'To submit: ' + c.problems.join(', ') + '.' : 'Ready to submit under your name.';
-  renderTodayLogs();
+  showNext('submitHint', c.problems, 'Ready. This will be saved under your name.');
 }
-$('fill').onclick = (e) => { const b = e.target.closest('[data-fill]'); if (b) putRest($(b.dataset.fill), check()); };
-const removeHtml = (l) => '<div class="ask"><label for="why">Remove this entry? Say why, for the office.</label><input type="text" id="why" maxlength="200" placeholder="e.g. Logged by mistake" autocomplete="off"><div class="two"><button type="button" class="btn small danger" data-act="void" data-id="' + esc(l.id) + '">Remove</button><button type="button" class="btn ghost small" data-act="keep">Keep</button></div></div>';
-function entryHtml(l, actions) {
-  const e = emp(l.empId) || { name: l.empId }, s = new Date(l.start), en = new Date(l.end), tot = entryHours(l);
-  return '<div class="entry"><span class="av">' + esc(initials(e.name)) + '</span><div class="grow"><strong>' + esc(e.name) + '</strong><span class="meta">' + esc(l.empId) + ' · ' + esc(l.project) + ' · ' + esc(l.client) + '</span><span class="meta">' + esc(breakdownText(l)) + '</span><div class="by">Logged by ' + esc(SUP[l.by] ? supLabel(l.by) : l.by) + (l.sample ? ' · sample' : '') + '</div>' + (l.changed && !l.void ? '<span class="meta">Corrected ' + stamp(l.changed) + '</span>' : '') + (l.void ? '<span class="meta">Removed ' + stamp(l.void.at) + (l.void.why ? ': ' + esc(l.void.why) : '') + '</span>' : '') + (l.remarks ? '<q>' + esc(l.remarks) + '</q>' : '') +
-    (actions !== true ? '' : l.void ? '<div class="acts"><button type="button" class="link" data-act="restore" data-id="' + esc(l.id) + '">Put back</button></div>' : removing === l.id ? removeHtml(l) : '<div class="acts"><button type="button" class="link" data-act="edit" data-id="' + esc(l.id) + '" aria-label="Correct entry for ' + esc(e.name) + '">Correct</button><button type="button" class="link" data-act="remove" data-id="' + esc(l.id) + '" aria-label="Remove entry for ' + esc(e.name) + '">Remove</button></div>') + '</div><div class="h"><strong>' + fmtH(tot) + '</strong><small>' + fmtDay(s) + '</small><small>' + fmtT(s) + '–' + fmtT(en) + '</small></div></div>';
+$('split').onclick = (e) => { const b = e.target.closest('[data-fill]'); if (b) putRest($(b.dataset.fill), check()); };
+const CHEV = '<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg>';
+// One entry: name, times and rope; a tap opens the rest. bar replaces the plain rope, for the day's clock.
+function entryHtml(l, actions, bar, byDate) {
+  const e = emp(l.empId) || { name: l.empId, level: '' }, s = new Date(l.start), en = new Date(l.end), tot = entryHours(l), id = esc(l.id);
+  return '<details class="entry" data-entry="' + id + '"' + (opened === l.id ? ' open' : '') + '><summary><span class="line">' + (byDate ? '' : levelTag(e)) + '<span class="grow"><strong>' + (byDate ? fmtDay(s) : esc(e.name)) + '</strong><span class="meta">' + (bar || byDate ? '' : fmtDay(s) + ' ') + fmtT(s) + '–' + fmtT(en) + ' · ' + esc(l.project) + '</span></span><span class="h">' + fmtH(tot) + '</span>' + CHEV + '</span>' + (bar || ropeHtml(l, 'solo', 'width:' + Math.min(100, Math.max(8, tot / 12 * 100)) + '%')) + '</summary>' +
+    '<div class="more"><div class="keys">' + (l.v === 2 ? keyHtml(l) : esc(breakdownText(l))) + '</div>' +
+    '<span class="meta">' + esc(l.empId) + ' · ' + esc(both(l.project, prjName(l.project))) + ' · ' + esc(both(l.client, cliName(l.client))) + '</span>' + (l.remarks ? '<q>' + esc(l.remarks) + '</q>' : '') +
+    '<span class="meta">Logged by ' + esc(SUP[l.by] ? supLabel(l.by) : l.by) + (l.sample ? ' · sample' : '') + (l.changed && !l.void ? '<br>Corrected ' + stamp(l.changed) : '') + (l.void ? '<br>Removed ' + stamp(l.void.at) + (l.void.why ? ': ' + esc(l.void.why) : '') : '') + '</span>' +
+    (actions !== true ? '' : '<div class="acts">' + (l.void ? '<button type="button" class="btn ghost small" data-act="restore" data-id="' + id + '">Put back</button>' : '<button type="button" class="btn ghost small" data-act="edit" data-id="' + id + '" aria-label="Correct entry for ' + esc(e.name) + '">Correct</button><button type="button" class="btn ghost small danger" data-act="remove" data-id="' + id + '" aria-label="Remove entry for ' + esc(e.name) + '">Remove</button>') + '</div>') + '</div></details>';
 }
-function renderTodayLogs() {
-  const logs = todays(myLogs()).reverse();
-  const tot = logs.reduce((a, l) => a + entryHours(l), 0);
-  $('logSum').textContent = logs.length ? plural(logs.length, 'entry', 'entries') + ' · ' + fmtH(tot) : '';
-  $('todayLogs').innerHTML = logs.length ? logs.map((l) => entryHtml(l, true)).join('') : '<p class="empty">No hours logged today yet.</p>';
+// Remembers which entry is open, and keeps one open at a time.
+document.addEventListener('toggle', (e) => {
+  const d = e.target; if (!d.dataset || !d.dataset.entry) return;
+  if (d.open) { opened = d.dataset.entry; document.querySelectorAll('.screen.on details.entry[open]').forEach((x) => { if (x !== d) x.open = false; }); } else if (opened === d.dataset.entry) opened = null;
+}, true);
+function seeEntry(id) {
+  const l = myLogs().find((x) => x.id === id); if (!l) return;
+  opened = id; month = monthOf(l.start); $('recSearch').value = ''; go('records');
+  setTimeout(() => { const el = document.querySelector('#recList [data-entry="' + CSS.escape(id) + '"]'); if (el) el.scrollIntoView({ block: 'center' }); }, SK_MS + 30);
 }
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-see]'); if (b) seeEntry(b.dataset.see); });
 $('logForm').onsubmit = (e) => {
   e.preventDefault();
   const c = check();
-  if (c.problems.length) { $('logErr').textContent = 'Please ' + c.problems.join(', ') + '.'; $('logErr').classList.remove('hide'); return; }
+  if (c.problems.length) { $('logErr').textContent = 'Please ' + listText(c.problems) + '.'; $('logErr').classList.remove('hide'); return; }
   const old = editing && allLogs().find((l) => l.id === editing && l.by === me);
   let entry = { v: 2, id: newId('L'), empId: sel, project: $('project').value, client: $('client').value, by: me, start: parseLocal($('start').value).toISOString(), end: parseLocal($('end').value).toISOString(), ...c.split, ot: c.ot, remarks: $('remarks').value.trim().slice(0, 500), at: new Date().toISOString() };
-  if (old) entry = { ...entry, id: old.id, at: old.at, changed: entry.at, was: history(old) };
+  if (old) entry = { ...entry, id: old.id, at: old.at, changed: entry.at, was: pastOf(old) };
   if (!save(K.logs, old ? allLogs().map((l) => l.id === old.id && l.by === me ? entry : l) : allLogs().concat(entry))) return;
   $('t-logok').textContent = old ? 'Entry corrected' : 'Hours logged';
   const e2 = emp(entry.empId), s = new Date(entry.start), en = new Date(entry.end);
-  const rows = [['Logged by', supLabel(me)], ['Employee', e2.name + ' (' + e2.id + ')'], ['Time', fmtDay(s) + ' ' + fmtT(s) + ' – ' + fmtDay(en) + ' ' + fmtT(en)], ['Hours', fmtH(c.sum)], ['Breakdown', breakdownText(entry)], ['Project', both(entry.project, prjName(entry.project))], ['Client', both(entry.client, cliName(entry.client))]];
+  $('logOkWho').textContent = e2.name + ', ' + fmtH(c.sum); $('logOkRope').innerHTML = ropeHtml(entry);
+  const rows = [['Time', fmtDay(s) + ' ' + fmtT(s) + ' to ' + (dayKey(s) === dayKey(en) ? '' : fmtDay(en) + ' ') + fmtT(en)], ['Work', breakdownText(entry)], ['Project', both(entry.project, prjName(entry.project))], ['Client', both(entry.client, cliName(entry.client))]];
   if (entry.remarks) rows.push(['Remarks', entry.remarks]);
+  rows.push(['Logged by', supLabel(me)]);
   $('logOkList').innerHTML = rows.map(([k, v]) => '<div><span>' + esc(k) + '</span><span>' + esc(v) + '</span></div>').join('');
+  showDayOf(entry); buzz(30);
   if (!old) clearDraft('log');
   resetLog(); if (old) restoreDraft('log');
   go('logok');
 };
 
+// After saving, the first screen opens on the day that was logged, when the week strip shows it.
+function showDayOf(l) { const k = startDay(l), from = new Date(); from.setDate(from.getDate() - 6); day = k !== todayKey() && k >= dayKey(from) && k < todayKey() ? k : null; }
+
 // ---------- correcting and removing entries ----------
 const stamp = (iso) => { const d = new Date(iso); return fmtDay(d) + ' ' + fmtT(d); };
-const history = (l) => { const { was, ...before } = l; return [...(was || []), before].slice(-20); };
+const pastOf = (l) => { const { was, ...before } = l; return [...(was || []), before].slice(-20); };
 function changeLog(id, fn) { return save(K.logs, allLogs().map((l) => l.id === id && l.by === me ? fn(l) : l)); }
 function editEntry(id) {
   const l = myLogs().find((x) => x.id === id); if (!l) return;
@@ -431,28 +611,47 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const id = b.dataset.id, now = new Date().toISOString();
   if (b.dataset.act === 'edit') { editEntry(id); return; }
-  if (b.dataset.act === 'void') { const why = $('why').value.trim(); changeLog(id, (l) => ({ ...l, changed: now, void: { at: now, why }, was: history(l) })); toast('Entry removed. You can put it back from Records.'); }
-  if (b.dataset.act === 'restore') {
-    const l = allLogs().find((x) => x.id === id && x.by === me), clash = l && clashOf(l.empId, { a: new Date(l.start), b: new Date(l.end), d: entryHours(l) }, liveLogs());
-    if (clash) { toast('Not put back. ' + clashText(clash) + '.'); return; }
-    changeLog(id, (x) => { const { void: gone, ...rest } = x; return { ...rest, changed: now, was: history(x) }; });
+  if (b.dataset.act === 'remove') { askRemove(id); return; }
+  if (b.dataset.act === 'void') {
+    const why = $('why').value.trim(); $('sheet').close();
+    if (!changeLog(id, (l) => ({ ...l, changed: now, void: { at: now, why }, was: pastOf(l) }))) return;
+    toast('Entry removed.', { label: 'Undo', run: () => putBack(id) });
   }
-  removing = b.dataset.act === 'remove' ? id : null;
-  if ($('s-log').classList.contains('on')) renderLog(); else renderRecords();
-  if (removing) $('why').focus();
+  if (b.dataset.act === 'restore') { putBack(id); return; }
+  RENDER[screen]();
+});
+function putBack(id) {
+  const l = allLogs().find((x) => x.id === id && x.by === me), clash = l && clashOf(l.empId, { a: new Date(l.start), b: new Date(l.end), d: entryHours(l) }, liveLogs());
+  if (clash) { toast('Not put back. ' + clashText(clash) + '.'); return; }
+  changeLog(id, (x) => { const { void: gone, ...rest } = x; return { ...rest, changed: new Date().toISOString(), was: pastOf(x) }; });
+  if (RENDER[screen]) RENDER[screen]();
+}
+
+// ---------- the panel that slides up from the bottom ----------
+function askRemove(id) {
+  const l = allLogs().find((x) => x.id === id), e = emp(l.empId) || { name: l.empId }, s = new Date(l.start);
+  $('sheetBody').innerHTML = '<h2 id="sheetTitle">Remove this entry?</h2><p>' + esc(e.name) + ', ' + fmtDay(s) + ' ' + fmtT(s) + '–' + fmtT(new Date(l.end)) + ', ' + fmtH(entryHours(l)) + '. You can put it back later.</p>' +
+    '<label for="why">Why? The office will see this.</label><div class="chips">' + ['Logged by mistake', 'Wrong person', 'Logged twice'].map((t) => '<button type="button" class="chip" data-why="' + t + '">' + t + '</button>').join('') + '</div><input type="text" id="why" maxlength="200" placeholder="Or type a reason" autocomplete="off">' +
+    '<div class="two"><button type="button" class="btn ghost" data-close>Keep</button><button type="button" class="btn danger" data-act="void" data-id="' + esc(id) + '">Remove</button></div>';
+  $('sheet').showModal();
+}
+$('sheet').addEventListener('click', (e) => {
+  if (e.target === $('sheet') || e.target.closest('[data-close]')) $('sheet').close(); // outside the panel, or Keep
+  const w = e.target.closest('[data-why]'); if (w) $('why').value = w.dataset.why;
+  $('sheet').querySelectorAll('[data-why]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.why === $('why').value));
 });
 
 // ---------- shift shortcuts ----------
 // Chips above the start and end boxes. The dates move together, so a night shift still ends the next day.
-const WHEN = [['today', 'Today'], ['yest', 'Yesterday'], ['day', 'Day 07:00–17:00'], ['night', 'Night 19:00–05:00']];
+const WHEN = [[['today', 'Today'], ['yest', 'Yesterday']], [['day', 'Day<small>07:00–17:00</small>'], ['night', 'Night<small>19:00–05:00</small>']]];
 const clockOf = (l) => fmtT(new Date(l.start)) + '–' + fmtT(new Date(l.end));
 function lastShift() { return myLogs().sort((a, b) => b.at.localeCompare(a.at))[0]; }
 function showWhen(sId, eId, boxId) {
   const a = parseLocal($(sId).value), b = parseLocal($(eId).value), last = lastShift(), y = new Date(); y.setDate(y.getDate() - 1);
   const now = a && b ? fmtT(a) + '–' + fmtT(b) : '';
   const on = { today: a && dayKey(a) === todayKey(), yest: a && dayKey(a) === dayKey(y), day: now === '07:00–17:00', night: now === '19:00–05:00', last: last && now === clockOf(last) };
-  const chips = [...WHEN]; if (last && !['07:00–17:00', '19:00–05:00'].includes(clockOf(last))) chips.push(['last', 'Last used ' + clockOf(last)]);
-  $(boxId).innerHTML = chips.map(([k, t]) => '<button type="button" class="chip mini" data-when="' + k + '" aria-pressed="' + !!on[k] + '">' + t + '</button>').join('');
+  const shifts = [...WHEN[1]]; if (last && !['07:00–17:00', '19:00–05:00'].includes(clockOf(last))) shifts.push(['last', 'Last used<small>' + clockOf(last) + '</small>']);
+  $(boxId).innerHTML = [['Day', WHEN[0]], ['Shift', shifts]].map(([name, list]) => '<div class="seg" role="group" aria-label="' + name + '">' + list.map(([k, t]) => '<button type="button" data-when="' + k + '" aria-pressed="' + !!on[k] + '">' + t + '</button>').join('') + '</div>').join('');
 }
 function setWhen(sId, eId, k) {
   let a = parseLocal($(sId).value), b = parseLocal($(eId).value);
@@ -534,10 +733,10 @@ function lastCrews() {
   return Object.entries(groups).map(([project, people]) => ({ project, logs: Object.values(people) }));
 }
 function renderRepeat() {
-  const crews = lastCrews(); $('repeat').classList.toggle('hide', !crews.length);
+  const crews = shownDay() === todayKey() ? lastCrews() : []; $('repeat').classList.toggle('hide', !crews.length);
   if (!crews.length) return;
-  $('repeat').innerHTML = '<h3 style="margin-top:0">Same crew as ' + (crews[0].logs[0] ? fmtDay(new Date(crews[0].logs[0].start)) : '') + '?</h3><p class="hint" style="margin:0 0 10px">They have no hours for today yet. Check the times before you submit.</p>' +
-    crews.map((c) => '<button type="button" class="btn ghost small" data-repeat="' + esc(c.project) + '">' + esc(c.project) + ' · ' + plural(c.logs.length, 'person', 'people') + '</button>').join('');
+  $('repeat').innerHTML = '<h2>Same crew as ' + fmtDay(new Date(crews[0].logs[0].start)) + '?</h2><p class="hint">Fills in Bulk log with the same people and times. Check it before you submit.</p><div class="stack">' +
+    crews.map((c) => '<button type="button" class="goto" data-repeat="' + esc(c.project) + '"><span><strong style="font-weight:600">' + esc(c.project) + ' · ' + plural(c.logs.length, 'person', 'people') + '</strong><span class="meta">' + c.logs.map((l) => esc(emp(l.empId).name)).join(', ') + '</span></span>' + ARROW + '</button>').join('') + '</div>';
 }
 $('repeat').onclick = (e) => {
   const b = e.target.closest('[data-repeat]'), c = b && lastCrews().find((x) => x.project === b.dataset.repeat); if (!c) return;
@@ -579,7 +778,6 @@ function fillBulkClients() {
   $('bClient').innerHTML = '<option value="">' + (p ? 'Select client' : 'Select a project first') + '</option>' + ids.map((c) => '<option value="' + esc(c) + '">' + esc(both(c, cliName(c))) + '</option>').join('');
   $('bClient').disabled = !p;
   if (ids.length === 1) $('bClient').value = ids[0];
-  $('bClientHint').textContent = !p ? '' : ids.length === 1 ? 'Filled in: this project has one client.' : 'This project has ' + ids.length + ' clients.';
 }
 function groupHours() {
   const v = { start: $('bStart').value, end: $('bEnd').value, remarks: '' };
@@ -590,7 +788,7 @@ function hoursOf(v) {
   const a = parseLocal(v.start), b = parseLocal(v.end), d = a && b ? (b - a) / 3600000 : 0;
   const split = Object.fromEntries(CATS.map((c) => [c.k, num(v[c.k])])), ot = num(v.ot), sum = sumCats(split);
   const problem = d <= 0 ? 'fix the working time' : d > 24 ? 'keep the shift under 24 hours' : startsLate(a) ? LATE : splitProblems(d, split, ot).join(' and ');
-  return { a, b, d, split, ot, sum, problem };
+  return { a, b, d, split, ot, sum, problem, badTime: d <= 0 || d > 24 || startsLate(a) };
 }
 const personHours = (id) => hoursOf(bulk.own[id] || groupHours());
 // An entry already on this phone that covers part of the same time, so nobody is logged twice.
@@ -598,18 +796,11 @@ function clashOf(id, h, logs, except) {
   return h.d > 0 ? logs.find((l) => l.empId === id && l.id !== except && new Date(l.start) < h.b && new Date(l.end) > h.a) : undefined;
 }
 const clashText = (l) => { const s = new Date(l.start); return 'Already logged ' + fmtDay(s) + ' ' + fmtT(s) + '–' + fmtT(new Date(l.end)) + ' on ' + l.project; };
-const fieldHtml = (v, k, label, attrs) => '<label class="hint">' + label + '<input data-f="' + k + '" value="' + esc(v[k]) + '" ' + attrs + '></label>';
-// The five IRATA categories, their running total and OT. Used for the group and for each adjusted person.
-function hoursHtml(v) {
-  const f = (k, label) => fieldHtml(v, k, label, 'type="number" inputmode="decimal" min="0" step="0.5" placeholder="0"');
-  return '<fieldset class="cat"><legend>Onshore</legend><div class="two">' + f('onRope', 'On rope') + f('onOther', 'Other (non-rope)') + '</div></fieldset>' +
-    '<fieldset class="cat"><legend>Offshore</legend><div class="two">' + f('offRope', 'On rope') + f('offOther', 'Other (non-rope)') + '</div></fieldset>' +
-    '<fieldset class="cat"><legend>Training and overtime</legend><div class="two">' + f('training', 'Training') + f('ot', 'OT (part of total)') + '</div></fieldset><div class="sum" data-bd></div><div class="fill" data-fillbox></div>';
-}
+const tileHtml = (v, k, label) => '<label class="tile"><small>' + label + '</small><b></b><em></em><input data-f="' + k + '" value="' + esc(v[k]) + '" type="datetime-local" step="300"></label>';
 function ownHtml(id) {
   const v = bulk.own[id];
-  return '<div class="own hours" data-own="' + esc(id) + '">' + fieldHtml(v, 'start', 'Start', 'type="datetime-local" step="300"') + fieldHtml(v, 'end', 'End', 'type="datetime-local" step="300"') + hoursHtml(v) +
-    '<label class="hint">Remark for this person (optional)<textarea data-f="remarks" maxlength="500" style="min-height:64px" placeholder="Leave empty to use the group remark">' + esc(v.remarks) + '</textarea></label></div>';
+  return '<div class="own" data-own="' + esc(id) + '"><div class="span">' + tileHtml(v, 'start', 'Start') + tileHtml(v, 'end', 'End') + '</div><div>' + hoursHtml(v) + '</div>' +
+    '<label>Remark for this person <span class="hint">Optional</span><textarea data-f="remarks" maxlength="500" style="min-height:64px;margin-top:6px" placeholder="Leave empty to use the group remark">' + esc(v.remarks) + '</textarea></label></div>';
 }
 // The project's crew, narrowed by the filter box. Ticked people always stay in view.
 function visibleCrew() {
@@ -622,50 +813,50 @@ function renderBulkList() {
   const p = $('bProject').value;
   $('bTools').classList.toggle('hide', !p);
   $('bFilter').classList.toggle('hide', crewOf(p).length <= 10);
-  $('bList').innerHTML = !p ? '<p class="empty">Select a project to see its employees.</p>' : visibleCrew().map((e) => {
+  $('bList').innerHTML = !p ? '<p class="hint">Pick a project first and its crew shows up here.</p>' : visibleCrew().map((e) => {
     const on = bulk.picked.has(e.id), own = !!bulk.own[e.id];
-    return '<div class="pick" data-row="' + esc(e.id) + '"><div class="pickrow"><label><input type="checkbox" data-pick="' + esc(e.id) + '"' + (on ? ' checked' : '') + '><span class="grow"><strong>' + esc(e.name) + '</strong><small>' + esc(e.id) + ' · ' + esc(e.role) + '</small><small data-status></small></span></label>' +
+    return '<div class="pick" data-row="' + esc(e.id) + '"><div class="pickrow"><label><input type="checkbox" data-pick="' + esc(e.id) + '"' + (on ? ' checked' : '') + '><span class="grow"><strong>' + esc(e.name) + '</strong><small>' + [e.id, e.level, e.role].filter(Boolean).map(esc).join(' · ') + '</small><small data-status></small></span></label>' +
       (on ? '<button type="button" class="link" data-adjust="' + esc(e.id) + '" aria-label="' + (own ? 'Use group hours for ' : 'Adjust hours for ') + esc(e.name) + '">' + (own ? 'Use group' : 'Adjust') + '</button>' : '') + '</div>' + (on && own ? ownHtml(e.id) : '') + '</div>';
   }).join('');
 }
 function bulkProblems(logs) {
-  const p = [], ids = [...bulk.picked];
-  if (!$('bProject').value) p.push('pick a project');
-  else if (!$('bClient').value) p.push('pick a client');
-  if (!ids.length) p.push('tick at least one employee');
+  const p = [], need = (at, t) => p.push({ at, t }), ids = [...bulk.picked], row = (id) => '#bList [data-row="' + id + '"]';
+  if (!$('bProject').value) need('#gProject', 'pick a project');
+  else if (!$('bClient').value) need('#gProject', 'pick a client');
+  if (!ids.length) need('#gCrew', 'tick at least one employee');
   const g = hoursOf(groupHours());
-  if (g.problem && (!ids.length || ids.some((id) => !bulk.own[id]))) p.push(g.problem);
+  if (g.problem && (!ids.length || ids.some((id) => !bulk.own[id]))) need(g.badTime ? '#gTime' : '#gSplit', g.problem);
   ids.forEach((id) => {
     const h = personHours(id);
-    if (bulk.own[id] && h.problem) p.push(h.problem + ' for ' + emp(id).name);
-    else if (clashOf(id, h, logs)) p.push('untick ' + emp(id).name + ' or change their time (already logged)');
+    if (bulk.own[id] && h.problem) need(row(id), h.problem + ' for ' + emp(id).name);
+    else if (clashOf(id, h, logs)) need(row(id), 'untick ' + emp(id).name + ' or change their time (already logged)');
   });
   return p;
 }
 function renderBulk() {
-  $('bToday').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-  $('bBy').textContent = 'Logged by ' + supLabel(me);
+  $('bBy').textContent = 'Saved under ' + supLabel(me);
   const logs = liveLogs(), g = hoursOf(groupHours()), n = bulk.picked.size;
   $('bTimeErr').classList.toggle('hide', g.d > 0);
   $('bDur').textContent = g.d > 0 ? fmtH(g.d) : '–';
-  $('bMustAdd').textContent = g.d > 0 ? 'Must add up to ' + fmtH(g.d) : '';
-  showBreakdown($('bHours').querySelector('[data-bd]'), g); $('bHours').querySelector('[data-fillbox]').innerHTML = fillHtml(g);
+  showBreakdown($('bHours'), g); paintSlider('bSlider');
+  pickRows('bProject', prjName); pickRows('bClient', cliName); $('bClientWrap').classList.toggle('hide', !$('bProject').value);
   showWhen('bStart', 'bEnd', 'bulkWhen'); showDraftNote('bulk');
   if ($('bProject').value) saveDraft('bulk'); else clearDraft('bulk');
-  $('bCount').textContent = n + ' of ' + crewOf($('bProject').value).length + ' selected';
+  $('bCount').textContent = $('bProject').value ? n + ' of ' + crewOf($('bProject').value).length + ' selected' : '';
   $('bNone').disabled = !n;
   document.querySelectorAll('#bList [data-row]').forEach((row) => {
-    const id = row.dataset.row, h = personHours(id), clash = clashOf(id, h, logs), st = row.querySelector('[data-status]'), bd = row.querySelector('[data-bd]');
+    const id = row.dataset.row, h = personHours(id), clash = clashOf(id, h, logs), st = row.querySelector('[data-status]'), box = row.querySelector('[data-own]');
     st.className = clash ? 'warn' : 'by';
-    st.textContent = clash ? clashText(clash) : bulk.picked.has(id) && h.d > 0 ? (bulk.own[id] ? 'Own hours: ' : 'Group hours: ') + fmtT(h.a) + '–' + fmtT(h.b) + ', ' + fmtH(h.d) : '';
-    if (bd) { showBreakdown(bd, h); row.querySelector('[data-fillbox]').innerHTML = fillHtml(h); }
+    st.textContent = clash ? clashText(clash) : bulk.picked.has(id) && h.d > 0 ? (bulk.own[id] ? 'Own hours, ' : '') + fmtT(h.a) + '–' + fmtT(h.b) + ', ' + fmtH(h.d) : '';
+    if (box) showBreakdown(box, h);
   });
+  paintTiles();
   const p = bulkProblems(logs);
   $('submitBulk').disabled = p.length > 0;
   $('submitBulk').textContent = n ? 'Submit hours for ' + n + (n === 1 ? ' employee' : ' employees') : 'Submit hours';
-  $('bulkHint').textContent = p.length ? 'To submit: ' + p.join(', ') + '.' : 'Ready to submit under your name.';
+  showNext('bulkHint', p, 'Ready. This will be saved under your name.');
 }
-$('bProject').onchange = () => { bulk = { picked: new Set(), own: {} }; fillBulkClients(); renderBulkList(); renderBulk(); };
+$('bProject').onchange = () => { bulk = { picked: new Set(), own: {} }; openPick.bClient = false; fillBulkClients(); renderBulkList(); renderBulk(); };
 $('bClient').onchange = renderBulk;
 $('bAll').onclick = () => {
   const logs = liveLogs(); let skipped = 0;
@@ -703,7 +894,7 @@ $('bRemarks').oninput = () => { $('bRc').textContent = $('bRemarks').value.lengt
 $('bulkForm').onsubmit = (e) => {
   e.preventDefault();
   const logs = liveLogs(), p = bulkProblems(logs);
-  if (p.length) { $('bulkErr').textContent = 'Please ' + p.join(', ') + '.'; $('bulkErr').classList.remove('hide'); return; }
+  if (p.length) { $('bulkErr').textContent = 'Please ' + listText(p) + '.'; $('bulkErr').classList.remove('hide'); return; }
   const project = $('bProject').value, client = $('bClient').value, now = new Date(), shared = $('bRemarks').value.trim();
   // One ordinary entry per person, so records, totals and the export treat them like any other entry.
   const added = [...bulk.picked].map((id) => {
@@ -714,6 +905,7 @@ $('bulkForm').onsubmit = (e) => {
   $('t-bulkok').textContent = 'Hours logged for ' + added.length + (added.length === 1 ? ' employee' : ' employees');
   $('bulkOkText').textContent = both(project, prjName(project)) + ' · ' + both(client, cliName(client));
   $('bulkOkList').innerHTML = added.map((l) => entryHtml(l)).join('');
+  showDayOf(added[0]); buzz(30);
   clearDraft('bulk'); resetBulk();
   go('bulkok');
 };
@@ -769,8 +961,8 @@ function resetUpd() {
   $('jobHint').classList.add('hide');
   $('updErr').classList.add('hide');
 }
-function chipsHtml(key, opts) { return opts.map((o) => '<button type="button" class="chip" data-k="' + key + '" data-v="' + esc(o) + '" aria-pressed="' + (upd[key] === o) + '">' + esc(o) + '</button>').join(''); }
-document.addEventListener('click', (e) => { const b = e.target.closest('.chip[data-k]'); if (!b) return; upd[b.dataset.k] = b.dataset.v; updTouched = true; renderUpd(); });
+function chipsHtml(key, opts) { return opts.map((o) => '<button type="button" data-k="' + key + '" data-v="' + esc(o) + '" aria-pressed="' + (upd[key] === o) + '">' + esc(o) + ' shift</button>').join(''); }
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-k]'); if (!b) return; upd[b.dataset.k] = b.dataset.v; updTouched = true; renderUpd(); });
 $('addHk').onclick = () => { const t = 'Good housekeeping at the work area.'; const r = $('uRemarks'); if (!r.value.includes(t)) r.value = (r.value.trim() ? r.value.trim() + '\n' : '') + t; updTouched = true; renderUpd(); };
 const sameReport = () => myReports().find((u) => u.date === $('uDate').value && u.shift === upd.shift && u.job.toUpperCase() === $('uJob').value.trim().toUpperCase());
 // L3, L2 and L1 among the people logged for that day, when the employee list has their levels.
@@ -781,20 +973,20 @@ function loggedCrew() {
 }
 $('crewFromLogs').onclick = () => { const n = loggedCrew(); $('uL3').value = n.L3; $('uL2').value = n.L2; $('uL1').value = n.L1; updTouched = true; updMandays(); renderUpd(); };
 function updProblems() {
-  const p = [];
-  if (!$('uDate').value) p.push('pick the date');
-  if (!upd.shift) p.push('pick day or night shift');
-  if (!$('uSite').value.trim()) p.push('enter the site');
-  if (!$('uJob').value.trim()) p.push('enter the job no');
-  if (!crew()) p.push('enter the crew (L3, L2, L1)');
-  if (!$('uProgress').value.trim()) p.push('write today\'s progress');
-  if ($('uDate').value > todayKey()) p.push('choose a date that is not after today');
-  if (sameReport()) p.push('correct the report you already saved for this job, date and shift');
+  const p = [], need = (at, t) => p.push({ at, t });
+  if (!$('uDate').value) need('#uDate', 'pick the date');
+  if (!upd.shift) need('#shift', 'pick day or night shift');
+  if (!$('uSite').value.trim()) need('#uSite', 'enter the site');
+  if (!$('uJob').value.trim()) need('#uJob', 'enter the job no');
+  if (!crew()) need('#uCrewSec', 'enter the crew (L3, L2, L1)');
+  if (!$('uProgress').value.trim()) need('#uProgress', 'write today\'s progress');
+  if ($('uDate').value > todayKey()) need('#uDate', 'choose a date that is not after today');
+  if (sameReport()) need('#uDate', 'correct the report you already saved for this job, date and shift');
   return p;
 }
 function renderUpd() {
-  $('uToday').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-  $('uBy').textContent = 'Sent by ' + supLabel(me);
+  paintTiles();
+  $('uBy').textContent = 'Saved under ' + supLabel(me);
   $('shift').innerHTML = chipsHtml('shift', ['Day', 'Night']);
   $('crewTotal').textContent = two(crew());
   const n = $('uPhotos').files.length; $('photoNote').textContent = (n ? n + ' photo' + (n > 1 ? 's' : '') + ' selected. ' : '') + 'Photos are not kept in the app. Share them right after you save.';
@@ -807,10 +999,10 @@ function renderUpd() {
   showDraftNote('upd');
   if (updTouched && !updEditing) saveDraft('upd');
   $('sendUpd').disabled = p.length > 0;
-  $('updHint').textContent = p.length ? 'To save: ' + p.join(', ') + '.' : 'Ready. Saved under your name.';
+  showNext('updHint', p, 'Ready. This will be saved under your name.');
   const ups = load(K.upd, []).filter((u) => u.v === 2 && u.by === me).sort((a, b) => b.date.localeCompare(a.date) || b.at.localeCompare(a.at)).slice(0, allReports ? undefined : 5);
   $('moreUpd').classList.toggle('hide', allReports || load(K.upd, []).filter((u) => u.v === 2 && u.by === me).length <= 5);
-  $('recentUpd').innerHTML = ups.length ? ups.map((u) => '<div class="entry"><div class="grow"><strong>' + esc(u.site) + '</strong> <span class="hint">' + esc(dmy(u.date)) + ' · ' + esc(u.shift) + '</span><span class="meta">Job ' + esc(u.job) + ' · crew ' + two(u.crew) + ' · ' + esc(SUP[u.by] ? supLabel(u.by) : u.by) + (u.sample ? ' · sample' : '') + '</span><span class="meta" style="color:var(--ink)">' + esc(u.progress) + '</span><div class="acts"><button type="button" class="link" data-rep="open" data-id="' + esc(u.id) + '">Open message</button><button type="button" class="link" data-rep="edit" data-id="' + esc(u.id) + '">Correct</button></div></div></div>').join('') : '<p class="empty">No reports yet.</p>';
+  $('recentUpd').innerHTML = ups.length ? ups.map((u) => '<div class="entry" style="padding:14px 0"><div class="line"><span class="grow"><strong>' + esc(u.site) + '</strong><span class="meta">' + esc(dmy(u.date)) + ', ' + esc(u.shift) + ' · Job ' + esc(u.job) + ' · Crew ' + u.crew + (u.sample ? ' · sample' : '') + '</span></span></div><p style="margin-top:6px">' + esc(u.progress) + '</p><div class="acts"><button type="button" class="btn ghost small" data-rep="open" data-id="' + esc(u.id) + '">Open message</button><button type="button" class="btn ghost small" data-rep="edit" data-id="' + esc(u.id) + '">Correct</button></div></div>').join('') : emptyHtml('No site updates yet', 'The ones you save show up here.');
 }
 $('updForm').addEventListener('input', (e) => {
   updTouched = true;
@@ -871,7 +1063,7 @@ function waText(u) {
 $('updForm').onsubmit = (e) => {
   e.preventDefault();
   const p = updProblems();
-  if (p.length) { $('updErr').textContent = 'Please ' + p.join(', ') + '.'; $('updErr').classList.remove('hide'); return; }
+  if (p.length) { $('updErr').textContent = 'Please ' + listText(p) + '.'; $('updErr').classList.remove('hide'); return; }
   const v = (k) => $(k).value.trim();
   const old = updEditing && load(K.upd, []).find((x) => x.id === updEditing && x.by === me), files = [...$('uPhotos').files];
   let u = { v: 2, id: newId('U'), by: me, at: new Date().toISOString(), date: v('uDate'), shift: upd.shift, site: v('uSite'), job: v('uJob'), planned: v('uPlanned'), days: v('uDays') === '' ? '' : int(v('uDays')), reach: v('uReach'), drop: v('uDrop'), leave: v('uLeave'), l3: int(v('uL3')), l2: int(v('uL2')), l1: int(v('uL1')), crew: crew(), mandays: v('uMandays') === '' ? '' : int(v('uMandays')), progress: v('uProgress'), remarks: v('uRemarks'), photos: $('uPhotos').files.length };
@@ -901,7 +1093,7 @@ function renderQuarter(logs) {
   const pct = (h) => t.total ? Math.round(h / t.total * 1000) / 10 + '%' : '0%';
   const rows = CATS.map((c) => [c.label, t[c.k]]);
   if (t.old) rows.push(['Not categorised (older entries)', t.old]);
-  $('irataRows').innerHTML = rows.map(([k, h]) => '<div><span>' + esc(k) + '</span><span>' + fmtH(h) + ' <small class="hint">' + pct(h) + '</small></span></div>').join('') +
+  $('irataRows').innerHTML = ropeHtml({ v: 2, ...t }, 'quarter') + rows.map(([k, h], i) => '<div><span><i class="sw k-' + (CATS[i] ? CATS[i].k : 'old') + '"></i>' + esc(k) + '</span><span>' + fmtH(h) + ' <small class="hint">' + pct(h) + '</small></span></div>').join('') +
     '<div><span>Total</span><span>' + fmtH(t.total) + '</span></div><div><span>Of which OT</span><span>' + fmtH(t.ot) + '</span></div>';
 }
 $('quarter').onchange = () => { quarter = $('quarter').value; renderRecords(); };
@@ -930,11 +1122,11 @@ function renderRecords() {
   const n = unsent().length;
   $('sendOffice').disabled = !n && !load(K.sent, {})[me];
   $('sendHint').textContent = (n ? plural(n, 'new or changed record') + ' to send. ' : 'Everything has been sent. ') + 'The file holds all your hours and site updates, so sending it twice does no harm.';
-  if (!mine.length) { $('recList').innerHTML = '<div class="card"><p class="empty">No hour entries yet.</p></div>'; $('removed').classList.add('hide'); return; }
+  if (!mine.length) { $('recList').innerHTML = emptyHtml('No hours logged yet', 'Entries you submit show up here, ready to check and send.'); $('removed').classList.add('hide'); return; }
   const q = $('recSearch').value.trim().toLowerCase();
   const hit = (l) => monthOf(l.start) === month && (!q || [l.empId, emp(l.empId) && emp(l.empId).name, l.project, prjName(l.project), l.client, l.remarks].some((x) => String(x || '').toLowerCase().includes(q)));
   const g = GROUPS[groupBy], groups = groupRows(live.filter(hit), g.key); if (g.newestFirst) groups.reverse();
-  $('recList').innerHTML = groups.map(([k, rows]) => '<div class="card"><h3 style="margin:0 0 2px">' + esc(g.title(k)) + '</h3><p class="hint" style="margin:0 0 6px">' + plural(rows.length, 'entry', 'entries') + ' · ' + fmtH(categoryTotals(rows).total) + '<br>' + esc(totalsText(rows)) + '</p>' + rows.map((l) => entryHtml(l, true)).join('') + '</div>').join('') || '<div class="card"><p class="empty">Nothing matches in ' + periodLabel(month) + '.</p></div>';
+  $('recList').innerHTML = groups.map(([k, rows]) => '<section class="group"><h3>' + esc(g.title(k)) + '</h3><p class="hint">' + plural(rows.length, 'entry', 'entries') + ' · ' + fmtH(categoryTotals(rows).total) + '<br>' + esc(totalsText(rows)) + '</p>' + rows.map((l) => entryHtml(l, true, '', groupBy === 'emp')).join('') + '</section>').join('') || (q ? emptyHtml('Nothing matches "' + esc(q) + '"', 'Only ' + periodLabel(month) + ' is searched. Try another month, or a shorter word.') : emptyHtml('Nothing in ' + periodLabel(month), 'Entries for this month were removed.'));
   const gone = mine.filter((l) => l.void && hit(l));
   $('removed').classList.toggle('hide', !gone.length);
   $('removedSum').textContent = plural(gone.length, 'removed entry', 'removed entries');
@@ -969,7 +1161,8 @@ $('sendOffice').onclick = () => sendFile('AnchorLog office file');
 const LIST_NAMES = { emp: 'employees', prj: 'projects', sup: 'supervisors' };
 function renderSetup() {
   const own = load(K.lists, null);
-  $('setupBack').dataset.go = me ? 'home' : 'login';
+  $('setupBack').classList.toggle('hide', !!me); $('setupHead').classList.toggle('formhead', !me);
+  if (me) { $('sWho').textContent = SUP[me].name; $('sSub').textContent = me + ' · ' + SUP[me].site; }
   $('listNow').textContent = (own ? 'Your lists, loaded ' + stamp(own.at) + ': ' : 'Sample lists: ') + plural(EMP.length, 'employee') + ', ' + plural(Object.keys(PRJ).length, 'project') + ', ' + plural(Object.keys(SUP).length, 'supervisor') + '.';
   $('dropLists').classList.toggle('hide', !own || !me);
   document.querySelectorAll('[data-signed]').forEach((el) => el.classList.toggle('hide', !me));
@@ -1059,7 +1252,7 @@ $('backupFile').onchange = () => fromInput($('backupFile'), async (file) => {
 // Changing the password and clearing the phone both ask for the current password, with the sign-in limits.
 async function confirmPw(pw) {
   const st = throttleOf(me), rec = load(K.pw, {})[me];
-  if (st.until > Date.now()) throw new Error('Too many wrong attempts. Wait ' + Math.ceil((st.until - Date.now()) / 1000) + ' seconds and try again.');
+  if (st.until > Date.now()) throw new Error(lockText(st.until - Date.now()));
   if (!rec || !(await matches(me, pw, rec))) { recordFail(me); throw new Error('Your current password is wrong.'); }
   clearFails(me);
 }
