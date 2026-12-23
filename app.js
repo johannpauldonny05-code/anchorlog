@@ -1,25 +1,5 @@
 {
-// ---------- sample master data (demo) ----------
-const DEMO = { sup: {
-  'SUP-07': { name: 'S. Rahman', site: 'Site A – Jetty' },
-  'SUP-12': { name: 'K. Fernandes', site: 'Site B – Tank farm' },
-  'SUP-15': { name: 'M. Al Amin', site: 'Site C – Substation' }
-}, emp: [
-  { id: 'EMP-1042', level: 'L3', name: 'Rahul Menon', role: 'Pipe Fitter', dept: 'Mechanical', shift: 'Day (06:00–14:00)', pay: 'Hourly', projects: ['P-24017', 'P-24045'] },
-  { id: 'EMP-1057', level: 'L2', name: 'Maria Santos', role: 'Electrician', dept: 'Electrical', shift: 'Day (06:00–14:00)', pay: 'Hourly', projects: ['P-24022', 'P-24052'] },
-  { id: 'EMP-1103', level: 'L1', name: 'Ahmed Hassan', role: 'Scaffolder', dept: 'Civil', shift: 'Day (07:00–15:30)', pay: 'Hourly', projects: ['P-24031'] },
-  { id: 'EMP-1121', level: 'L2', name: 'John Okafor', role: 'Welder', dept: 'Mechanical', shift: 'Night (18:00–02:00)', pay: 'Hourly', projects: ['P-24017', 'P-24031', 'P-24045'] },
-  { id: 'EMP-1188', level: 'Other', name: 'Li Wei', role: 'HSE Officer', dept: 'HSE', shift: 'Day (07:00–17:00)', pay: 'Monthly + OT', projects: ['P-24022', 'P-24045', 'P-24052'] },
-  { id: 'EMP-1215', level: 'L1', name: 'Daniel Cruz', role: 'Rigger', dept: 'Lifting', shift: 'Day (06:00–14:00)', pay: 'Hourly', projects: ['P-24031', 'P-24052'] },
-  { id: 'EMP-1230', level: 'L3', name: 'Priya Nair', role: 'Instrument Technician', dept: 'Instrumentation', shift: 'Day (07:00–15:30)', pay: 'Hourly', projects: ['P-24022'] }
-], prj: {
-  'P-24017': { name: 'Tank farm upgrade – Zone A', clients: ['C-3107'] },
-  'P-24022': { name: 'Substation cabling', clients: ['C-3150', 'C-3152'] },
-  'P-24031': { name: 'Jetty refurbishment', clients: ['C-3201'] },
-  'P-24045': { name: 'Shutdown maintenance', clients: ['C-3107', 'C-3240'] },
-  'P-24052': { name: 'Fire water network', clients: ['C-3260'] }
-}, cli: { 'C-3107': 'Client Alpha', 'C-3150': 'Client Bravo', 'C-3152': 'Client Bravo – East', 'C-3201': 'Client Charlie', 'C-3240': 'Client Delta', 'C-3260': 'Client Echo' } };
-// The lists in use: the made-up ones above, or the company lists loaded on this phone (see "company lists").
+// The lists in use: the made-up ones in sample.js, or the company lists loaded on this phone (see "company lists").
 let SUP, EMP, PRJ, CLI;
 
 // ---------- storage ----------
@@ -137,17 +117,18 @@ let opened = null; // id of the entry shown in full
 let au = null; // authenticator setup: { flow, at, pw, keys, last }
 let passCode = null; // the authenticator code accepted while changing the password: { pw, typed, code }
 
-// seed sample entries on first run so lists aren't empty
-if (!localStorage.getItem(K.logs)) {
-  const d = new Date(); d.setHours(0, 0, 0, 0);
-  const at = (h, m) => { const x = new Date(d); x.setHours(h, m); return x.toISOString(); };
-  save(K.logs, [
-    { v: 2, id: 's1', empId: 'EMP-1057', project: 'P-24022', client: 'C-3150', by: 'SUP-07', start: at(6, 0), end: at(14, 0), onRope: 6, onOther: 2, offRope: 0, offOther: 0, training: 0, ot: 0, remarks: '', at: at(14, 10), sample: true },
-    { v: 2, id: 's2', empId: 'EMP-1103', project: 'P-24031', client: 'C-3201', by: 'SUP-07', start: at(7, 0), end: at(15, 30), onRope: 0, onOther: 0, offRope: 6.5, offOther: 2, training: 0, ot: 1.5, remarks: 'Stayed back to de-rig at Jetty B after wind stop.', at: at(15, 40), sample: true }
-  ]);
-  const y = new Date(d); y.setDate(y.getDate() - 1); y.setHours(17, 40);
-  save(K.upd, [{ v: 2, id: 'u1', by: 'SUP-12', at: y.toISOString(), date: dayKey(y), shift: 'Day', site: 'Al Bahr Towers, Abu Dhabi', job: 'B1 AS 2072', planned: 'LS', days: 9, reach: '04:45', drop: '07:00', leave: '14:50', l3: 1, l2: 6, l1: 2, crew: 9, mandays: 90, progress: 'Tawazun car park ramp mesh wash down 80% completed.', remarks: 'Good housekeeping at the work area.', photos: 0, sample: true }]);
+// ---------- sample records ----------
+// Put in on the first run, so the screens aren't empty. Phones that still show the first, much smaller samples
+// (s1, s2 and u1) get the new ones in their place. Whatever the person saved, corrected or removed is kept.
+function addSamples() {
+  const fresh = !load(K.logs, null), old = (x) => x.sample && !x.changed && ['s1', 's2', 'u1'].includes(x.id);
+  if (load(K.lists, null) || !(fresh || allLogs().some(old))) return;
+  const s = sampleRecords(new Date()), logs = allLogs().filter((l) => !old(l)), ups = load(K.upd, []).filter((u) => !old(u));
+  const free = (l) => !logs.some((x) => !x.void && x.empId === l.empId && x.start < l.end && x.end > l.start);
+  // A full phone goes on without samples; nothing the person entered is touched.
+  try { localStorage.setItem(K.logs, JSON.stringify(s.logs.filter(free).concat(logs))); localStorage.setItem(K.upd, JSON.stringify(s.updates.concat(ups))); } catch (e) {}
 }
+addSamples();
 
 // ---------- navigation ----------
 // Ghost loaders: placeholder shapes shown briefly while a screen's content loads.
@@ -507,12 +488,12 @@ function fillClients() {
   $('client').disabled = !p;
   if (ids.length === 1) $('client').value = ids[0]; else if (ids.includes(cur)) $('client').value = cur;
 }
-// Up to six choices are shown as rows to tap; longer lists use the phone's own picker. The select holds the value either way.
+// Up to twenty choices are shown as rows to tap; longer lists use the phone's own picker. The select holds the value either way.
 const openPick = {};
 // Leaves the page alone when nothing changed, so rows do not replay their entrance on every key press.
 const put = (el, html) => { if (el.shown !== html) { el.innerHTML = html; el.shown = html; } };
 function pickRows(id, nameOf) {
-  const box = $(id + 'Box'), s = $(id), opts = [...s.options].map((o) => o.value).filter(Boolean), rows = opts.length > 0 && opts.length <= 6;
+  const box = $(id + 'Box'), s = $(id), opts = [...s.options].map((o) => o.value).filter(Boolean), rows = opts.length > 0 && opts.length <= 20;
   s.classList.toggle('hide', rows);
   if (!rows) { put(box, ''); return; }
   const only = s.value && !openPick[id];
@@ -841,10 +822,15 @@ $('repeat').onclick = (e) => {
 let bulk = { picked: new Set(), own: {} };
 const NO_HOURS = Object.fromEntries([...CATS.map((c) => c.k), 'ot'].map((k) => [k, '']));
 const crewOf = (project) => project ? EMP.filter((e) => projectsOf(e).includes(project)) : [];
+// Every project, with the ones this supervisor logged most recently first.
+function projectsByUse() {
+  const recent = [...new Set(myLogs().sort((a, b) => b.at.localeCompare(a.at)).map((l) => l.project))].filter((p) => PRJ[p]);
+  return [...new Set([...recent, ...Object.keys(PRJ)])];
+}
 function resetBulk() {
   draftNote.bulk = null; $('bFilter').value = '';
   bulk = { picked: new Set(), own: {} };
-  $('bProject').innerHTML = '<option value="">Select project</option>' + Object.keys(PRJ).map((p) => '<option value="' + esc(p) + '">' + esc(both(p, prjName(p))) + '</option>').join('');
+  $('bProject').innerHTML = '<option value="">Select project</option>' + projectsByUse().map((p) => '<option value="' + esc(p) + '">' + esc(both(p, prjName(p))) + '</option>').join('');
   const s = new Date(); s.setHours(7, 0, 0, 0); const en = new Date(s); en.setHours(17, 0);
   $('bStart').value = localInput(s); $('bEnd').value = localInput(en);
   $('bHours').innerHTML = hoursHtml(NO_HOURS); $('bRemarks').value = '';
@@ -1320,11 +1306,14 @@ async function loadLists(file) {
 async function fromInput(input, fn) { const f = input.files[0]; input.value = ''; if (!f) return; try { if (f.size > 20 * 1024 * 1024) throw new Error('This file is too large.'); await fn(f); } catch (e) { setupMsg(e.message || 'This file could not be read.'); } }
 $('listFile').onchange = () => fromInput($('listFile'), loadLists);
 $('pickLists').onclick = () => $('listFile').click();
-$('template').onclick = () => giveFile(new File([makeXlsx([
-  { name: 'Employees', rows: [['Employee ID', 'Name', 'Designation', 'Department', 'IRATA level', 'Shift', 'Pay type', 'Projects'], ...EMP.map((e) => [e.id, e.name, e.role, e.dept, e.level, e.shift, e.pay, e.projects.join(', ')])] },
-  { name: 'Projects', rows: [['Project number', 'Project name', 'Client number', 'Client name'], ...Object.entries(PRJ).flatMap(([p, x]) => x.clients.map((c) => [p, x.name, c, cliName(c)]))] },
-  { name: 'Supervisors', rows: [['Supervisor ID', 'Name', 'Site'], ...Object.entries(SUP).map(([id, x]) => [id, x.name, x.site])] }
+$('template').onclick = () => {
+  const { sup, emp, prj, cli } = load(K.lists, null) || DEMO_FEW;
+  return giveFile(new File([makeXlsx([
+  { name: 'Employees', rows: [['Employee ID', 'Name', 'Designation', 'Department', 'IRATA level', 'Shift', 'Pay type', 'Projects'], ...emp.map((e) => [e.id, e.name, e.role, e.dept, e.level, e.shift, e.pay, e.projects.join(', ')])] },
+  { name: 'Projects', rows: [['Project number', 'Project name', 'Client number', 'Client name'], ...Object.entries(prj).flatMap(([p, x]) => x.clients.map((c) => [p, x.name, c, cli[c] || '']))] },
+  { name: 'Supervisors', rows: [['Supervisor ID', 'Name', 'Site'], ...Object.entries(sup).map(([id, x]) => [id, x.name, x.site])] }
 ])], 'anchorlog-lists.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'AnchorLog lists');
+};
 $('dropLists').onclick = () => {
   if (!DEMO.sup[me]) { setupMsg('Your ID is not in the sample lists, so going back to them would lock you out.'); return; }
   localStorage.removeItem(K.lists); useLists(); startForms(); renderSetup(); setLoginHelp(); setupMsg('Back to the sample lists. Your entries are kept.', true);
