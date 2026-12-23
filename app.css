@@ -372,9 +372,8 @@ input.code{font:600 32px/1 "Barlow Condensed",sans-serif;letter-spacing:.2em;tex
 
 /* the stages on top: tap one to go to it */
 .steps:has(button){margin:0 -2px;gap:0}
-.steps button{flex:1;background:none;border:0;padding:2px 2.5px 4px;min-height:44px;display:flex;flex-direction:column;align-items:center;gap:5px;color:inherit}
+.steps button{flex:1;background:none;border:0;padding:0 2.5px;min-height:44px;display:flex;align-items:center;color:inherit}
 .steps button i{flex:none;width:100%}.steps :is(.done,.here,.can) i{background:var(--on-slab)}
-.steps svg{width:26px;height:26px;box-sizing:content-box;padding:5px 9px;border-radius:8px}
-.steps .here svg{background:var(--on-slab);color:var(--slab)}
-.steps button:disabled{cursor:default}.steps button:disabled svg{opacity:.45}
-.wiz .steps:has(button)+h1{margin-top:8px}
+.steps .here i{height:12px;border-radius:6px}
+.steps button:disabled{cursor:default}
+.wiz .steps:has(button){margin-top:-8px}.wiz .steps:has(button)+h1{margin-top:2px}

@@ -251,10 +251,10 @@ function wizBack(kind) {
   let i = w.at - 1; while (i > 0 && w.steps[i].skip && w.steps[i].skip()) i--;
   if (i < 0) go(w.exit || 'home'); else wizGo(kind, i);
 }
-// The arrow on top leaves the form for the first screen. If anything is filled in, it asks first, because that is cleared.
+// The X on top clears the form and goes to the first screen. If anything is filled in, it warns first.
 const filled = (kind) => WIZ[kind].at > 0 || (kind === 'log' ? !!(editing || sel) : kind === 'bulk' ? !!$('bProject').value : updTouched);
 function leaveForm(kind) {
-  if (!filled(kind)) { go('home'); return; }
+  if (!filled(kind)) { startOver(kind); go('home'); return; }
   const fix = kind === 'log' ? editing : kind === 'upd' && updEditing;
   $('sheetBody').innerHTML = '<h2 id="sheetTitle">Go back to the home page?</h2><p>' + (fix ? 'Your changes will not be saved. The entry stays as it was.' : 'Everything you filled in here will be cleared. You will have to start again.') + '</p>' +
     '<div class="stack"><button type="button" class="btn" data-close>No, stay here</button><button type="button" class="btn ghost danger" data-leave="' + kind + '">' + (fix ? 'Yes, do not save' : 'Yes, clear and go home') + '</button></div>';
@@ -274,14 +274,12 @@ function answered(kind) {
 }
 // The line of stages on top. A stage can be tapped once it has been seen and everything before it is answered,
 // so nobody lands on a question whose answer depends on one they skipped. Passwords only go back this way.
-const STAGE = { who: '<circle cx="12" cy="7.500" r="4"/><path d="M4 21c0-5 3-7.500 8-7.500s8 2.500 8 7.500"/>', when: '<circle cx="12" cy="12" r="9"/><path d="M12 6.500V12l4 2.500"/>', work: '<path d="M3 5h18M3 12h18M3 19h18"/><path d="M8 2.500v5M16 9.500v5M10 16.500v5" stroke-width="4"/>', ot: '<circle cx="10" cy="13" r="7.500"/><path d="M10 9v4l2.500 2M19 2v7M15.500 5.500h7"/>', project: '<path d="M4 21V6l8-3v18M12 9h8v12M2 21h20M8 9v.1M8 13v.1M8 17v.1M16 13v.1M16 17v.1"/>', check: '<path d="M4 13l5.500 5.500L20 6.500"/>' };
-Object.assign(STAGE, { day: '<circle cx="12" cy="12" r="4.500"/><path d="M12 1.500v3M12 19.500v3M1.500 12h3M19.500 12h3M4.500 4.500l2 2M17.500 17.500l2 2M4.500 19.500l2-2M17.500 6.500l2-2"/>', site: '<path d="M12 22c5-6 7-9 7-12.500a7 7 0 0 0-14 0C5 13 7 16 12 22z"/><circle cx="12" cy="9.500" r="2"/>', times: STAGE.when, crew: '<circle cx="9" cy="8" r="3.500"/><path d="M2 20c0-4 3-6 7-6s7 2 7 6M16 5a3.500 3.500 0 0 1 0 6.500M18.500 14.500c2.300.8 3.500 2.500 3.500 5.500"/>', done: '<path d="M4 20l1-4.500L16.500 4l3.500 3.500L8.500 19zM14 6.500l3.500 3.500"/>', old: '<path d="M5 11h14v10H5zM8 11V7.500a4 4 0 0 1 8 0V11"/>', code: '<path d="M7 2h10v20H7zM11 18.500h2"/>', new: '<circle cx="7.500" cy="16" r="4.500"/><path d="M11 12.500L20.500 3M16.500 7l3.500 3.500"/>', again: STAGE.check });
 function paintSteps(kind, problems) {
   const w = WIZ[kind], bad = w.steps.findIndex((x) => problems.some((p) => p.at === x.id)), open = bad < 0 ? lastStep(w) : bad;
   w.seen = Math.max(w.seen || 0, w.at);
   $(w.q + 'Steps').innerHTML = w.steps.map((x, i) => {
     const here = i === w.at, can = here || i < w.at || (kind !== 'pass' && i <= w.seen && i <= open), done = i < w.at || (can && i < open);
-    return '<button type="button" class="' + (here ? 'here' : done ? 'done' : can ? 'can' : '') + '" data-kind="' + kind + '" data-stage="' + i + '" aria-label="' + esc(x.q) + '"' + (here ? ' aria-current="step"' : '') + (can ? '' : ' disabled') + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + STAGE[x.id] + '</svg><i></i></button>';
+    return '<button type="button" class="' + (here ? 'here' : done ? 'done' : can ? 'can' : '') + '" data-kind="' + kind + '" data-stage="' + i + '" aria-label="' + esc(x.q) + '"' + (here ? ' aria-current="step"' : '') + (can ? '' : ' disabled') + '><i></i></button>';
   }).join('');
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-stage]'); if (!b) return; const w = WIZ[b.dataset.kind], i = +b.dataset.stage; if (i !== w.at) { w.ret = false; wizGo(b.dataset.kind, i); } });
@@ -301,9 +299,10 @@ function wizPaint(kind, problems) {
 // One line of the last screen: what was answered, and a tap to change it.
 const answerHtml = (kind, step, name, value, small) => '<button type="button" class="answer" data-kind="' + kind + '" data-jump="' + step + '"><span class="grow"><small>' + name + '</small><strong>' + esc(value) + '</strong>' + (small ? '<small>' + esc(small) + '</small>' : '') + '</span><em>Change</em></button>';
 document.addEventListener('click', (e) => {
-  const b = e.target.closest('[data-next],[data-back],[data-jump]');
+  const b = e.target.closest('[data-next],[data-back],[data-jump],[data-x]');
   if (b && b.dataset.next) wizNext(b.dataset.next);
-  else if (b && b.dataset.back) { if (b.dataset.back === 'pass') wizBack('pass'); else leaveForm(b.dataset.back); }
+  else if (b && b.dataset.back) wizBack(b.dataset.back);
+  else if (b && b.dataset.x) leaveForm(b.dataset.x);
   else if (b) { const w = WIZ[b.dataset.kind]; wizGo(b.dataset.kind, b.dataset.jump); w.ret = true; RENDER[w.screen](); }
   // A greyed-out button lets the tap through to the bar, which then points at what is missing.
   const bar = !b && e.target.closest('.action'); if (!bar || !e.target.matches('.next, .action')) return;
