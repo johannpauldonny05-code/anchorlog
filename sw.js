@@ -1,6 +1,6 @@
 // AnchorLog service worker: keeps a complete copy of one version of the app, so it opens offline
 // and never mixes files from two versions. VERSION must match the version shown in index.html.
-const VERSION = '1.3';
+const VERSION = '1.4';
 const CACHE = 'anchorlog-app-' + VERSION;
 const V = '?v=' + VERSION;
 const FILES = ['./', 'app.css' + V, 'theme.js' + V, 'shared.js' + V, 'vendor/qrcode.js' + V, 'authenticator.js' + V, 'app.js' + V, 'office.html', 'office.js' + V, 'manifest.webmanifest', 'fonts/barlow-400.woff2', 'fonts/barlow-500.woff2', 'fonts/barlow-600.woff2', 'fonts/barlow-condensed-600.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];

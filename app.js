@@ -210,10 +210,10 @@ addEventListener('popstate', () => {
 const KIND = { log: 'log', bulk: 'bulk', update: 'upd', pass: 'pass' };
 const WIZ = {
   log: { form: 'logForm', screen: 'log', q: 'lQ', hint: 'submitHint', at: 0, problems: () => check().problems, resume: () => !!sel, steps: [
-    { id: 'who', q: 'Who worked?', tap: true }, { id: 'when', q: 'When did they work?' }, { id: 'work', q: 'Share the hours' }, { id: 'ot', q: 'Any overtime?' },
-    { id: 'project', q: 'Which project?', tap: true, skip: () => !!sel && projectsOf(emp(sel)).length === 1 && !!$('client').value }, { id: 'check', q: 'Is this right?' }] },
+    { id: 'who', q: 'Who worked?', tap: true }, { id: 'project', q: 'Which project?', tap: true, skip: () => !!sel && projectsOf(emp(sel)).length === 1 && !!$('client').value },
+    { id: 'when', q: 'When did they work?' }, { id: 'work', q: 'Share the hours' }, { id: 'ot', q: 'Any overtime?' }, { id: 'check', q: 'Is this right?' }] },
   bulk: { form: 'bulkForm', screen: 'bulk', q: 'bQ', hint: 'bulkHint', at: 0, problems: () => bulkProblems(liveLogs()), resume: () => !!$('bProject').value, steps: [
-    { id: 'project', q: 'Which project?', tap: true }, { id: 'when', q: 'When did they work?' }, { id: 'who', q: 'Who worked?' }, { id: 'work', q: 'Share the hours' }, { id: 'ot', q: 'Any overtime?' }, { id: 'check', q: 'Is this right?' }] },
+    { id: 'project', q: 'Which project?', tap: true }, { id: 'who', q: 'Who worked?' }, { id: 'when', q: 'When did they work?' }, { id: 'work', q: 'Share the hours' }, { id: 'ot', q: 'Any overtime?' }, { id: 'check', q: 'Is this right?' }] },
   upd: { form: 'updForm', screen: 'update', q: 'uQ', hint: 'updHint', at: 0, problems: () => updProblems(), resume: () => !!draftNote.upd, steps: [
     { id: 'day', q: 'Which shift?' }, { id: 'site', q: 'Which site?' }, { id: 'times', q: 'What times?' }, { id: 'crew', q: 'How many people?' }, { id: 'done', q: 'What was done today?' }] },
   // check: runs before Next leaves the step, and stops there if it throws. To ask for more proof, add a step to this list.
@@ -619,8 +619,7 @@ function renderLog() {
   $('clash').classList.toggle('hide', !c.clash);
   pickRows('project', prjName); pickRows('client', cliName);
   $('clientWrap').classList.toggle('hide', !$('project').value);
-  $('lCheck').innerHTML = '<p class="sumup"><strong>' + (c.d > 0 ? fmtH(c.d) : '–') + '</strong></p>' + ropeHtml({ v: 2, ...c.split, ot: c.ot }) + answerHtml('log', 'who', 'Person', e ? e.name : 'Not chosen') + answerHtml('log', 'when', 'Time', a && b ? spanText(a, b) : 'Not set') + answerHtml('log', 'work', 'Work', workText(c.split)) + answerHtml('log', 'ot', 'Overtime', c.ot ? fmtH(c.ot) : 'No') +
-    answerHtml('log', 'project', 'Project', prjName($('project').value) || $('project').value || 'Not chosen', $('client').value && 'Client: ' + (cliName($('client').value) || $('client').value));
+  $('lCheck').innerHTML = '<p class="sumup"><strong>' + (c.d > 0 ? fmtH(c.d) : '–') + '</strong></p>' + ropeHtml({ v: 2, ...c.split, ot: c.ot }) + answerHtml('log', 'who', 'Person', e ? e.name : 'Not chosen') + answerHtml('log', 'project', 'Project', prjName($('project').value) || $('project').value || 'Not chosen', $('client').value && 'Client: ' + (cliName($('client').value) || $('client').value)) + answerHtml('log', 'when', 'Time', a && b ? spanText(a, b) : 'Not set') + answerHtml('log', 'work', 'Work', workText(c.split)) + answerHtml('log', 'ot', 'Overtime', c.ot ? fmtH(c.ot) : 'No');
   $('t-log').textContent = editing ? 'Change entry' : 'Log hours';
   $('submitLog').textContent = editing ? 'Save change' : 'Submit hours';
   showWhen('start', 'end', 'logWhen'); showDraftNote('log');
@@ -899,6 +898,9 @@ function renderBulkList() {
       (on ? '<button type="button" class="link" data-adjust="' + esc(e.id) + '" aria-label="' + (own ? 'Use the same hours for ' : 'Different hours for ') + esc(e.name) + '">' + (own ? 'Same hours' : 'Different hours?') + '</button>' : '') + '</div>' + (on && own ? ownHtml(e.id) : '') + '</div>';
   }).join('');
 }
+// People are chosen before the time, so who is already logged only matters once the time question has been reached.
+const timeAsked = () => WIZ.bulk.seen >= WIZ.bulk.steps.findIndex((x) => x.id === 'when');
+const clashing = (logs) => [...bulk.picked].filter((id) => !bulk.own[id] && clashOf(id, personHours(id), logs));
 function bulkProblems(logs) {
   const p = [], need = (at, t) => p.push({ at, t }), ids = [...bulk.picked];
   if (!$('bProject').value) need('project', 'Choose a project');
@@ -909,7 +911,7 @@ function bulkProblems(logs) {
   ids.forEach((id) => {
     const h = personHours(id);
     if (bulk.own[id] && h.problem) need('check', emp(id).name + ': ' + h.problem);
-    else if (clashOf(id, h, logs)) need(bulk.own[id] ? 'check' : 'who', emp(id).name + ' is already logged for this time');
+    else if (clashOf(id, h, logs)) need(bulk.own[id] ? 'check' : 'when', emp(id).name + ' is already logged for this time');
   });
   return p;
 }
@@ -925,14 +927,17 @@ function renderBulk() {
   $('bCount').textContent = $('bProject').value ? n + ' of ' + crewOf($('bProject').value).length : '';
   $('bNone').disabled = !n;
   document.querySelectorAll('#bList [data-row]').forEach((row) => {
-    const id = row.dataset.row, h = personHours(id), clash = clashOf(id, h, logs), st = row.querySelector('[data-status]'), box = row.querySelector('[data-own]');
+    const id = row.dataset.row, h = personHours(id), clash = timeAsked() && clashOf(id, h, logs), st = row.querySelector('[data-status]'), box = row.querySelector('[data-own]');
     st.className = clash ? 'warn' : 'by';
-    st.textContent = clash ? clashText(clash) : bulk.picked.has(id) && h.d > 0 ? (bulk.own[id] ? 'Own hours, ' : '') + fmtT(h.a) + '–' + fmtT(h.b) + ', ' + fmtH(h.d) : '';
+    st.textContent = clash ? clashText(clash) : timeAsked() && bulk.picked.has(id) && h.d > 0 ? (bulk.own[id] ? 'Own hours, ' : '') + fmtT(h.a) + '–' + fmtT(h.b) + ', ' + fmtH(h.d) : '';
     if (box) showBreakdown(box, h);
   });
   paintTiles();
+  const twice = clashing(logs), names = twice.map((id) => emp(id).name);
+  $('bClash').classList.toggle('hide', !twice.length);
+  $('bClash').innerHTML = !twice.length ? '' : '<strong>Already logged for this time:</strong><br>' + names.map(esc).join(', ') + '.' + (twice.length < n ? '<br><button type="button" class="btn ghost small" id="leaveOut">Leave ' + (twice.length === 1 ? esc(names[0]) : 'these ' + twice.length + ' people') + ' out</button>' : '<br>Choose another time.');
   const p = bulkProblems(logs);
-  $('bCheck').innerHTML = '<p class="sumup"><strong>' + plural(n, 'person', 'people') + '</strong></p>' + ropeHtml({ v: 2, ...g.split, ot: g.ot }) + answerHtml('bulk', 'project', 'Project', prjName($('bProject').value) || $('bProject').value || 'Not chosen') + answerHtml('bulk', 'when', 'Time', g.a && g.b ? spanText(g.a, g.b) : 'Not set') + answerHtml('bulk', 'work', 'Work', workText(g.split)) + answerHtml('bulk', 'ot', 'Overtime', g.ot ? fmtH(g.ot) : 'No') + answerHtml('bulk', 'who', 'People', plural(n, 'person', 'people'));
+  $('bCheck').innerHTML = '<p class="sumup"><strong>' + plural(n, 'person', 'people') + '</strong></p>' + ropeHtml({ v: 2, ...g.split, ot: g.ot }) + answerHtml('bulk', 'project', 'Project', prjName($('bProject').value) || $('bProject').value || 'Not chosen') + answerHtml('bulk', 'who', 'People', plural(n, 'person', 'people')) + answerHtml('bulk', 'when', 'Time', g.a && g.b ? spanText(g.a, g.b) : 'Not set') + answerHtml('bulk', 'work', 'Work', workText(g.split)) + answerHtml('bulk', 'ot', 'Overtime', g.ot ? fmtH(g.ot) : 'No');
   $('submitBulk').textContent = n ? 'Submit for ' + plural(n, 'person', 'people') : 'Submit hours';
   wizPaint('bulk', p);
 }
@@ -940,10 +945,11 @@ $('bProject').onchange = () => { bulk = { picked: new Set(), own: {} }; openPick
 $('bClient').onchange = renderBulk;
 $('bAll').onclick = () => {
   const logs = liveLogs(); let skipped = 0;
-  visibleCrew().forEach((e) => { if (bulk.picked.has(e.id)) return; if (clashOf(e.id, personHours(e.id), logs)) skipped++; else bulk.picked.add(e.id); });
+  visibleCrew().forEach((e) => { if (bulk.picked.has(e.id)) return; if (timeAsked() && clashOf(e.id, personHours(e.id), logs)) skipped++; else bulk.picked.add(e.id); });
   if (skipped) toast(skipped + (skipped === 1 ? ' person is' : ' people are') + ' already logged for this time.');
   renderBulkList(); renderBulk();
 };
+$('bClash').onclick = (e) => { if (e.target.id !== 'leaveOut') return; clashing(liveLogs()).forEach((id) => bulk.picked.delete(id)); renderBulkList(); renderBulk(); };
 $('bNone').onclick = () => { bulk = { picked: new Set(), own: {} }; renderBulkList(); renderBulk(); };
 $('bList').addEventListener('change', (e) => {
   const id = e.target.dataset.pick; if (!id) return;
@@ -1462,7 +1468,11 @@ $('clearYes').onclick = async () => {
 // A new version downloads in the background and is swapped in whole, when the person taps Update
 // or the next time the app is fully closed. That way a half-filled form is never interrupted.
 let swReg = null;
-function offerUpdate(worker) { $('update').classList.remove('hide'); $('doUpdate').onclick = () => { $('doUpdate').disabled = true; worker.postMessage('update'); }; }
+function offerUpdate(worker) { $('update').classList.remove('hide'); $('doUpdate').onclick = () => { 
+  $('doUpdate').disabled = true; startUpdateScreen(); setTimeout(() => worker.postMessage('update'), 500); // so the screen is seen before the reload
+  // The new version normally takes over within a second and reloads the page. If it can't, give the app back.
+  setTimeout(() => { endUpdateScreen(); $('doUpdate').disabled = false; toast('The update did not finish. Please try again.'); }, 9000);
+}; }
 if ('serviceWorker' in navigator) addEventListener('load', async () => {
   let reloading = false; const hadOne = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (reloading || !hadOne || !$('doUpdate').disabled) return; reloading = true; location.reload(); });
