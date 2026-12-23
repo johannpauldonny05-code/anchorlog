@@ -366,3 +366,5 @@ input.code{font:600 32px/1 "Barlow Condensed",sans-serif;letter-spacing:.2em;tex
 .todo{margin:0;padding-left:1.5em;font-size:19px;font-weight:500}.todo li{padding:9px 0 9px 6px}
 .setlink .hint{font-weight:500}
 #s-auth input{margin-top:4px}
+/* the button must not cover the picture to scan */
+#authForm:has([open]) .action{position:static}

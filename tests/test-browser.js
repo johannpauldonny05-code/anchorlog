@@ -342,7 +342,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await p.fill('#auPw', 'nope nope nope'); ok('turning it on needs the right password', /password is wrong/.test(await failed()));
     await p.click('#s-auth .back'); await p.waitForTimeout(350);
     let key = await turnOn(old); await shot(p, 'auth-2-scan');
-    await p.click('#authForm summary'); await shot(p, 'auth-2b-qr'); if (shots) await p.locator('.qr').screenshot({ path: path.join(shots, 'auth-qr.png') });
+    await p.click('#authForm summary'); ok('nothing covers the picture to scan', await p.evaluate(() => document.querySelector('.qr').getBoundingClientRect().bottom <= document.querySelector('#authForm .action').getBoundingClientRect().top)); await shot(p, 'auth-2b-qr'); if (shots) await p.locator('.qr').screenshot({ path: path.join(shots, 'auth-qr.png') });
     await onward(); await p.fill('#auCode', wrong(key)); ok('a wrong first code is refused', /wrong or too old/.test(await failed())); await shot(p, 'auth-3-code');
     await p.fill('#auCode', codeFor(key, -1)); await next('.digits');
     const backup = (await p.textContent('.digits')).replace(/ /g, ''); await shot(p, 'auth-4-backup');
