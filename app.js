@@ -896,6 +896,7 @@ function restoreDraft(kind) {
   const d = (load(K.drafts, {})[me] || {})[kind]; if (!d) return;
   if (Date.now() - new Date(d.at) > DRAFT_DAYS * 86400000) { clearDraft(kind); return; }
   DRAFTS[kind].put(d); draftNote[kind] = d.at;
+  const all = load(K.drafts, {}); (all[me] = all[me] || {})[kind] = d; save(K.drafts, all); // filling the form in steps saved a half-empty draft over it
 }
 function startForms() { resetLog(); resetBulk(); resetUpd(); ['log', 'bulk', 'upd'].forEach(restoreDraft); }
 function showDraftNote(kind) {
