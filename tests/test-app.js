@@ -8,8 +8,8 @@ const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log((co
 
 async function boot(storage = {}) {
   let html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
-  const js = fs.readFileSync(path.join(dir, 'app.js'), 'utf8');
-  html = html.replace('<script src="app.js" defer></script>', '');
+  const js = ['shared.js', 'app.js'].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
+  html = html.replace(/<script src=.*<\/script>|<link rel="stylesheet".*>/g, '');
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://johannpauldonny05-code.github.io/anchorlog/', pretendToBeVisual: true });
   const w = dom.window;
   Object.defineProperty(w, 'crypto', { value: globalThis.crypto, configurable: true });
@@ -162,7 +162,9 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
     const q3 = $(w3, 'irataRows').textContent;
     ok('quarter totals count OT once', /Onshore on rope4 h 40%/.test(q3) && /Total10 h/.test(q3) && /Of which OT1 h/.test(q3), q3);
     const list = $(w3, 'recList').textContent;
-    ok('older entry keeps its split and is not guessed into a category', /Rope 6 h · Non-rope 1 h · OT 1 h/.test(list) && /Not categorised 8 h/.test(list) && /18 h/.test(list));
+    ok('older entry keeps its split and is not guessed into a category', /Rope 6 h · Non-rope 1 h · OT 1 h/.test(list) && /Not categorised 8 h/.test(list) && !/Onshore on rope 4 h/.test(list));
+    $(w3, 'month').value = '2026-08'; $(w3, 'month').dispatchEvent(new w3.Event('change'));
+    ok('month picker shows only that month', /Onshore on rope 4 h/.test($(w3, 'recList').textContent) && !/Not categorised/.test($(w3, 'recList').textContent));
     let csv = null;
     w3.URL.createObjectURL = (b) => { const fr = new w3.FileReader(); fr.onload = () => { csv = fr.result; }; fr.readAsText(b); return 'blob:x'; };
     w3.HTMLAnchorElement.prototype.click = function () {};
@@ -191,7 +193,7 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
     ok('next day carries site/job, advances duration and mandays', $(w2, 'uJob').value === 'B1 AS 2072' && $(w2, 'uDays').value === '11' && $(w2, 'uMandays').value === '104', [$(w2, 'uDays').value, $(w2, 'uMandays').value].join(','));
     w2.close();
   }
-  // Bulk attendance: one project, many employees, submitted together
+  // Bulk log: one project, many employees, submitted together
   {
     const day = (h) => { const d = new Date(); d.setHours(h, 0, 0, 0); return d.toISOString(); };
     const prior = { id: 'p', empId: 'EMP-1215', project: 'P-24052', client: 'C-3260', by: 'SUP-07', start: day(6), end: day(14), rope: 8, nonrope: 0, ot: 0, remarks: '', at: day(14) };
@@ -200,7 +202,9 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
     const set = (el, v, type = 'input') => { el.value = v; el.dispatchEvent(new w3.Event(type, { bubbles: true })); };
     const submit = () => $(w3, 'bulkForm').dispatchEvent(new w3.Event('submit', { cancelable: true }));
     const q = (s) => w3.document.querySelector('#bList ' + s);
-    w3.eval("go('bulk')"); await sleep(500);
+    ok('Bulk log sits inside the Log hours panel', !!w3.document.querySelector('.bigwrap [data-go="log"]') && /Bulk log/.test(w3.document.querySelector('.bigwrap [data-go="bulk"]').textContent) && w3.document.querySelectorAll('#s-home [data-go="bulk"]').length === 1);
+    w3.document.querySelector('.bigwrap [data-go="bulk"]').click(); await sleep(500);
+    ok('Bulk log opens from it', shown(w3).join() === 's-bulk' && $(w3, 't-bulk').textContent === 'Bulk log');
     set($(w3, 'bProject'), 'P-24031', 'change');
     ok('bulk lists only the project crew', [...w3.document.querySelectorAll('#bList [data-row]')].map((r) => r.dataset.row).join() === 'EMP-1103,EMP-1121,EMP-1215');
     ok('bulk single client filled in', $(w3, 'bClient').value === 'C-3201');
