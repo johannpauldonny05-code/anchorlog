@@ -428,3 +428,32 @@ input.code{font:600 32px/1 "Barlow Condensed",sans-serif;letter-spacing:.2em;tex
 .addone{margin-top:14px;width:100%}.addone span{font-size:24px;line-height:1;margin-right:6px}.addone+.hint{text-align:center;margin-top:8px}
 .addlist{height:44vh;overflow-y:auto;overscroll-behavior:contain}
 .when .seg.big button small:first-child{margin:0}
+
+/* The hours slider. --at and --nine are places along the track, from 0 to 1. */
+.slide{--t:34px;margin-top:10px}
+.slide input{display:block;width:100%;height:44px;margin:0;padding:0;border:0;background:none;-webkit-appearance:none;appearance:none;cursor:pointer;touch-action:pan-y}
+.slide input:focus-visible{outline-offset:0}
+.slide input::-webkit-slider-runnable-track{height:12px;border-radius:6px;background:linear-gradient(var(--act),var(--act)) 0/calc(var(--t)/2 + var(--at,.6)*(100% - var(--t))) 100% no-repeat var(--line)}
+.slide input::-moz-range-track{height:12px;border-radius:6px;background:linear-gradient(var(--act),var(--act)) 0/calc(var(--t)/2 + var(--at,.6)*(100% - var(--t))) 100% no-repeat var(--line)}
+.slide input::-webkit-slider-thumb{-webkit-appearance:none;width:var(--t);height:var(--t);margin-top:-11px;border-radius:50%;background:var(--accent);border:4px solid var(--ink);box-sizing:border-box}
+.slide input::-moz-range-thumb{width:var(--t);height:var(--t);border-radius:50%;background:var(--accent);border:4px solid var(--ink);box-sizing:border-box}
+.marks{position:relative;height:20px;color:var(--muted);font-size:14px;font-variant-numeric:tabular-nums}
+.marks span{position:absolute;left:0}.marks .most{left:auto;right:0}
+.marks .nine{left:calc(var(--t)/2 + var(--nine,.53)*(100% - var(--t)));transform:translateX(-50%);color:var(--ink);font-weight:600}
+/* Overtime drawn at the end of the shift */
+[data-otbar]{--night:#2A3780;margin-top:20px}
+.otbar{display:flex;height:48px;gap:2px;border-radius:6px;overflow:hidden}
+.otbar i{flex:var(--h) 0 0;min-width:0;display:grid;place-items:center;overflow:hidden;white-space:nowrap;background:var(--line);color:var(--ink);font:600 20px/1 "Barlow Condensed",sans-serif}
+.otbar .dy,.otlist .dy .picbox{background:var(--accent);color:#15160F}.otbar .nt,.otlist .nt .picbox{background:var(--night);color:#fff}
+.otends{display:flex;justify-content:space-between;margin-top:6px;color:var(--muted);font-variant-numeric:tabular-nums}
+.otlist{list-style:none;margin:10px 0 0;padding:0}
+.otlist li{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line);font-weight:500}
+.otlist small{display:block;color:var(--muted);font-weight:400;font-size:15px}.otlist strong{font:600 28px/1 "Barlow Condensed",sans-serif}
+[data-otbar] .hint{margin-top:8px}.seg button:disabled{opacity:.4;cursor:default}
+.otlist .picbox{width:44px;height:44px}.otlist .pic{width:26px;height:26px}
+.slide input:focus:not(:focus-visible){outline:0;box-shadow:none}
+/* The time question is kept low, so the slider is in view without scrolling. */
+.when .seg.big button{min-height:62px;padding:6px}
+.when .seg.big button:has(.pic){grid-template-columns:auto auto;justify-content:center;justify-items:start;column-gap:10px;row-gap:0}
+.when .seg.big .pic{grid-row:span 2;width:28px;height:28px}
+[data-in=when] .dur{margin-top:8px}[data-in=when] .dur strong{font-size:38px}[data-in=when] .slide{margin-top:0}

@@ -67,14 +67,14 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await p.click(date(-1)); await next(p); ok('then the hours, split over five pictures straight away', await at_(p) === 'work' && await p.locator('#split .pic:visible').count() === 5 && await p.locator('#split input:visible').count() === 5 && await p.isDisabled('#s-log [data-next]') && /10 h to share/.test(await p.textContent('#bd')));
     await p.click('#split .stepper:has(#onRope) [data-step="1"]'); ok('it says how much is left', /^9 h left to share/.test(await p.textContent('#bd')) && /Add 9 h/.test(await p.textContent('#split [data-fill=offRope]')));
     await p.click('#split [data-fill=offRope]'); ok('tapping a picture puts the rest there', await p.inputValue('#offRope') === '9' && await p.isEnabled('#s-log [data-next]')); await next(p);
-    await p.click('#split [data-ot="1"]'); await p.click('#split .stepper:has(#ot) [data-step="1"]'); await p.waitForTimeout(500); ok('Yes to overtime asks how many hours', await at_(p) === 'ot' && await p.inputValue('#ot') === '1.5');
+    await p.click('#split [data-ot="1"]'); await p.click('#split .stepper:has(#ot) [data-step="1"]'); await p.waitForTimeout(500); ok('Yes to overtime fills in what comes after 9 hours, and plus stops there', await at_(p) === 'ot' && await p.inputValue('#ot') === '1');
     await next(p);
-    ok('the last screen sums it up', await at_(p) === 'check' && /10 h.*Ahmed Hassan.*07:00 to 17:00.*Onshore on rope 1 h, Offshore on rope 9 h.*1.5 h/.test(await p.textContent('#lCheck')) && await p.isEnabled('#submitLog'), await p.textContent('#lCheck'));
+    ok('the last screen sums it up', await at_(p) === 'check' && /10 h.*Ahmed Hassan.*07:00 to 17:00.*Onshore on rope 1 h, Offshore on rope 9 h.*1 h normal/.test(await p.textContent('#lCheck')) && await p.isEnabled('#submitLog'), await p.textContent('#lCheck'));
     await p.click('[data-jump=when]'); await p.waitForTimeout(350); await time(p, '#end', '19:00'); await next(p);
     ok('a longer time asks for the extra hours, then comes straight back', await at_(p) === 'work' && /^2 h left/.test(await p.textContent('#bd'))); await p.click('#split .stepper:has(#offRope) [data-step="1"]'); await p.click('#split .stepper:has(#offRope) [data-step="1"]'); await next(p); ok('and is back at the check', await at_(p) === 'check');
     await p.goBack(); await p.waitForTimeout(400); ok('the phone\'s back button goes back one question', await at_(p) === 'ot', await at_(p));
     await to(p, 'log', 'check'); await p.click('#submitLog'); await p.waitForTimeout(400);
-    let l = (await logs(p)).pop(); ok('saved in the same format as before', l.v === 2 && [l.onRope, l.onOther, l.offRope, l.offOther, l.training, l.ot].join() === '1,0,11,0,0,1.5' && l.empId === 'EMP-1103' && l.by === 'SUP-07');
+    let l = (await logs(p)).pop(); ok('saved in the same format as before', l.v === 2 && [l.onRope, l.onOther, l.offRope, l.offOther, l.training, l.ot].join() === '1,0,11,0,0,1' && l.empId === 'EMP-1103' && l.by === 'SUP-07');
     await home(p); ok('it shows on the first screen', /Done today 1 person/.test(await p.textContent('#dayTotal')) && await p.locator('#crew details').count() === 1);
 
     await go(p, 'bulk'); ok('Bulk log starts with the project', await p.textContent('#bQ') === 'Which project?');
@@ -113,14 +113,40 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await p.click('button.tile:has(#start)'); ok('a typed minute stays on the wheel', (await p.locator('.wheel .on').allTextContents()).join(':') === '06:07');
     await p.fill('#clockText', '2575'); await p.click('#clockSet'); ok('a time that does not exist is refused', await p.isVisible('#clockErr') && await p.isVisible('#clockSet')); await p.fill('#clockText', '20:00'); await p.press('#clockText', 'Enter');
     ok('a finish before the start is on the next day', await p.inputValue('#end') === key(at(1, 1)) + 'T17:00' && /Next day/.test(await p.textContent('button.tile:has(#end)')) && await p.textContent('#durLabel') === '21 h');
-    await time(p, '#end', '20:00'); ok('the same start and finish is stopped', await p.isVisible('#timeErr') && await p.isDisabled('#s-log [data-next]')); await time(p, '#end', '04:00');
-    await p.click('#logWhen ' + date(-1)); ok('changing the date moves both', await p.inputValue('#start') === key(at(-1, 1)) + 'T20:00' && await p.inputValue('#end') === key(at(0, 1)) + 'T04:00');
+    await time(p, '#end', '20:00'); ok('the same start and finish is stopped', await p.isVisible('#timeErr') && await p.isDisabled('#s-log [data-next]')); await time(p, '#end', '06:00');
+    await p.click('#logWhen ' + date(-1)); ok('changing the date moves both', await p.inputValue('#start') === key(at(-1, 1)) + 'T20:00' && await p.inputValue('#end') === key(at(0, 1)) + 'T06:00');
     await next(p); await p.click('#split [data-fill=onRope]'); await next(p); await p.click('#split [data-ot="1"]'); await p.click('#split .stepper:has(#ot) [data-step="-1"]'); ok('overtime can be half an hour', await p.inputValue('#ot') === '0.5'); await next(p); await p.click('#submitLog'); await p.waitForTimeout(300);
-    const l = (await logs(p)).pop(); ok('and is saved so', l.ot === 0.5 && l.onRope === 8 && l.start === at(-1, 20).toISOString() && l.end === at(0, 4).toISOString());
+    const l = (await logs(p)).pop(); ok('and is saved so', l.ot === 0.5 && l.onRope === 10 && l.start === at(-1, 20).toISOString() && l.end === at(0, 6).toISOString());
     // Older than a day: refused for a new entry, kept for a correction.
     await p.click('#s-logok [data-reset]'); await p.waitForTimeout(500); await p.click('#results [data-emp=EMP-1057]'); await to(p, 'log', 'when');
     await p.evaluate((d) => { const $ = (id) => document.getElementById(id); $('start').value = d + 'T07:00'; $('end').value = d + 'T17:00'; $('start').dispatchEvent(new Event('input', { bubbles: true })); }, key(at(-2, 1))); ok('two days back asks for the date', await p.textContent('#submitHint') === 'Choose the date' && await p.isDisabled('#s-log [data-next]'));
     await home(p); await p.evaluate(() => editEntry('old')); await p.waitForTimeout(500); await to(p, 'log', 'when'); ok('an old entry can keep its own date', await days.count() === 3 && await days.nth(0).getAttribute('aria-pressed') === 'true' && await p.isEnabled('#s-log [data-next]'));
+    await p.context().close();
+  }
+
+  // The hours slider, the first 9 hours, and night and normal overtime.
+  async function overtime() {
+    const p = await phone({ 'al.lists': SMALL }), text = (s) => p.textContent(s), slide = async (id, v) => { await p.locator(id).evaluate((x, n) => { x.value = n; x.dispatchEvent(new Event('input', { bubbles: true })); x.dispatchEvent(new Event('change', { bubbles: true })); }, v); };
+    await go(p, 'log'); await p.click('#results [data-emp=EMP-1103]'); await p.waitForTimeout(700); await p.click('#logWhen ' + date(-1));
+    const seen = await p.locator('#lSlide').boundingBox(), bar = await p.locator('#s-log .action').boundingBox(); ok('the slider is in view without scrolling', seen.y + seen.height <= bar.y, seen.y + seen.height + ' ' + bar.y); await shot(p, 'slider');
+    await p.mouse.move(seen.x + seen.width * 0.6, seen.y + 22); await p.mouse.down(); await p.mouse.move(seen.x + seen.width - 3, seen.y + 22, { steps: 6 }); await p.mouse.up();
+    ok('sliding sets the finish from the start', await p.inputValue('#start') === key(at(-1, 1)) + 'T07:00' && await p.inputValue('#end') === key(at(-1, 1)) + 'T23:00' && await text('#durLabel') === '16 h', await p.inputValue('#end'));
+    await slide('#lSlide', 7.5); ok('it goes in half hours', await text('#durLabel') === '7.5 h' && /14:30/.test(await text('button.tile:has(#end)')));
+    await time(p, '#end', '02:00'); ok('the slider follows the wheel, also past 16 hours', await p.inputValue('#lSlide') === '19' && await p.getAttribute('#lSlide', 'max') === '24');
+    await time(p, '#end', '16:00'); await next(p); await p.click('#split [data-fill=onRope]'); await next(p); ok('a 9 hour shift is not asked about overtime', await at_(p) === 'check');
+    await p.click('[data-jump=ot]'); await p.waitForTimeout(350); ok('and cannot have any', await p.isDisabled('#split [data-ot="1"]') && /first 9 hours are normal work/.test(await text('#split [data-otbar]')));
+    await to(p, 'log', 'when'); await time(p, '#end', '23:30'); await to(p, 'log', 'work'); await p.click('#split [data-fill=onRope]'); await next(p); ok('a longer shift says when overtime can start', await at_(p) === 'ot' && /start at 16:00/.test(await text('#split [data-otbar]')));
+    await p.click('#split [data-ot="1"]'); const rows = () => p.locator('#split .otlist li').allTextContents();
+    ok('it is split at 22:00 by itself', await p.inputValue('#ot') === '7.5' && (await rows()).join('|') === 'Normal overtime16:00 to 22:006 h|Night overtime22:00 to 23:301.5 h', (await rows()).join('|')); await shot(p, 'overtime'); ok('nothing is wider than the phone', await noOverflow(p));
+    await p.fill('#ot', '8'); ok('more than that is stopped', await p.isDisabled('#s-log [data-next]') && /more than 7.5 h/.test(await text('#otErr'))); await p.fill('#ot', '7.5'); await next(p);
+    ok('the check shows both kinds', /7.5 h \(6 h normal, 1.5 h night\)/.test(await text('#lCheck'))); await p.click('#submitLog'); await p.waitForTimeout(400); const l = (await logs(p)).pop(); ok('the saved entry keeps its shape', l.ot === 7.5 && !('otNight' in l));
+    await p.evaluate(() => go('records')); await p.waitForTimeout(500); await p.evaluate(() => { document.querySelectorAll('#s-records details').forEach((d) => { d.open = true; }); }); ok('records count both', /Normal OT6 hNight OT1.5 h/.test(await text('#irataRows')));
+    const csv = fs.readFileSync((await file(p, () => p.click('#exportCsv'))).path, 'utf8').split('\r\n').map((x) => x.replace(/^\ufeff/, '').slice(1, -1).split('","')), col = (n) => csv[1][csv[0].indexOf(n)];
+    ok('the export has a column for each', col('OT hours (part of total)') === '7.5' && col('Normal OT hours') === '6' && col('Night OT hours') === '1.5', csv.join(' / '));
+    const f = async (s, e, ot) => p.evaluate(([a, b, o]) => { const l = { start: a, end: b, ot: o }; return [normalOt(l), nightOt(l)].join(); }, [s.toISOString(), e.toISOString(), ot]);
+    ok('night is 22:00 to 04:00, across midnight', await f(at(-1, 14), at(0, 5), 6) === '1,5' && await f(at(-1, 19), at(0, 5), 1) === '1,0' && await f(at(-1, 13), at(-1, 22), 2) === '2,0' && await f(at(-1, 18), at(0, 4), 1) === '0,1');
+    await p.evaluate(() => go('home')); await p.waitForTimeout(500); await go(p, 'bulk'); await p.click('[data-opt=bProject][data-v="P-24031"]'); await p.waitForTimeout(700); await p.click('[data-pick=EMP-1121]'); await next(p); await slide('#bSlide', 12); ok('Bulk log has the slider too', await text('#bDur') === '12 h' && /19:00/.test(await text('button.tile:has(#bEnd)')));
+    await next(p); await p.click('#bHours [data-fill=onRope]'); await next(p); await p.click('#bHours [data-ot="1"]'); ok('and the same overtime rule', await p.inputValue('#bHours [data-f=ot]') === '3' && /16:00 to 19:00/.test(await text('#bHours .otlist')));
     await p.context().close();
   }
 
@@ -262,7 +288,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     await tab(p, 'records'); const ids = await p.locator('#recList details').evaluateAll((d) => d.slice(0, 3).map((x) => x.dataset.entry)), was = await find(ids[0]);
     await open(p, ids[0]); await shot(p, 'ap-entry'); await p.click('#recList [data-act=edit][data-id="' + ids[0] + '"]'); await p.waitForTimeout(500);
     ok('the button says it goes for approval', await p.textContent('#submitLog') === 'Send for approval'); await p.click('#submitLog'); ok('sending without a change is refused', /not changed anything/.test(await p.textContent('#logErr')) && !(await p.isVisible('#sheet')));
-    await p.click('[data-jump=ot]'); await p.waitForTimeout(350); await p.fill('#split [data-f=ot]', '3'); await next(p); await p.click('#submitLog');
+    await p.click('[data-jump=ot]'); await p.waitForTimeout(350); await to(p, 'log', 'check'); await unfold(p); await p.fill('#remarks', 'Left for the clinic'); await p.click('#submitLog');
     ok('a reason is needed', await p.isVisible('#sheet') && await p.isDisabled('#whySend')); await p.fill('#why', '   '); ok('spaces are not a reason', await p.isDisabled('#whySend')); await p.click('[data-why="Wrong hours"]'); await shot(p, 'ap-why'); await p.click('#whySend'); await p.waitForSelector('#s-askok.on'); await shot(p, 'ap-sent');
     ok('the supervisor is told it waits, and where the admin answers', /until an admin says yes/.test(await p.textContent('#s-askok')) && /same phone/.test(await p.textContent('#askOkHint')) && JSON.stringify(await find(ids[0])) === JSON.stringify(was));
     await p.click('#s-askok [data-go=home]'); await p.waitForTimeout(500); ok('the first screen shows what waits', /1 request waiting/.test(await p.textContent('#hAsk')));
@@ -272,9 +298,9 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
 
     await test('ADMIN-01'); ok('the admin sees all three, oldest first', await p.textContent('#t-approve') === '3 requests to check' && /Change · Test Supervisor/.test(await p.locator('#approveList [data-ask]').first().textContent()) && await p.locator('#approveList img').count() === 0); await shot(p, 'ap-list');
     await p.locator('#approveList [data-ask]').first().click(); await p.waitForTimeout(350);
-    ok('one request shows old and new values and the reason', await p.textContent('#askQ') === 'Change this entry?' && await p.locator('#askBody .changes > div').count() === 1 && /Overtime.*3 h/.test(await p.textContent('#askBody .changes')) && /Wrong hours/.test(await p.textContent('#askBody q')) && await noOverflow(p)); await shot(p, 'ap-one');
+    ok('one request shows old and new values and the reason', await p.textContent('#askQ') === 'Change this entry?' && await p.locator('#askBody .changes > div').count() === 1 && /Note.*Left for the clinic/.test(await p.textContent('#askBody .changes')) && /Wrong hours/.test(await p.textContent('#askBody q')) && await noOverflow(p)); await shot(p, 'ap-one');
     await p.goBack(); await p.waitForTimeout(400); ok('the phone\'s back button returns to the list', await p.isVisible('#s-approve')); await p.locator('#approveList [data-ask]').first().click(); await p.click('#askYes'); await p.waitForTimeout(400);
-    const now = await find(ids[0]); ok('yes changes the entry, and notes who approved it', now.ot === 3 && now.by === 'SUP-01' && now.at === was.at && now.was[0].ot === was.ot && now.ok.by === 'ADMIN-01' && now.ok.why === 'Wrong hours' && await p.textContent('#t-approve') === '2 requests to check');
+    const now = await find(ids[0]); ok('yes changes the entry, and notes who approved it', now.remarks === 'Left for the clinic' && now.by === 'SUP-01' && now.at === was.at && now.was[0].remarks === was.remarks && now.ok.by === 'ADMIN-01' && now.ok.why === 'Wrong hours' && await p.textContent('#t-approve') === '2 requests to check');
     await p.locator('#approveList [data-ask]').first().click(); await p.click('#askYes'); await p.waitForTimeout(400); ok('yes to a removal removes it', (await find(ids[1])).void.why === 'Logged twice');
     await p.locator('#approveList [data-ask]').first().click(); await p.click('#askNo'); ok('no needs a reason too', await p.isDisabled('#whySend')); await shot(p, 'ap-no'); await p.click('[data-why="Hours are right"]'); await p.click('#whySend'); await p.waitForTimeout(400);
     ok('no leaves the entry alone', !(await find(ids[2])).void && !(await find(ids[2])).changed && await p.textContent('#t-approve') === 'Nothing to check');
@@ -381,7 +407,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
     ok('a correction wins over an older file', /23/.test(await o.textContent('#grid tr.total')));
     await o.click('[data-view=irata]'); ok('IRATA hours by level', /Manager.*L3.*L2.*L1.*Other/s.test(await grid()));
     await o.click('[data-view=prj]'); ok('by project', /P-24052/.test(await grid())); if (shots) await o.screenshot({ path: path.join(shots, 'office.png') });
-    await o.selectOption('#period', at(0, 1).getFullYear() + '-Q' + (Math.floor(at(0, 1).getMonth() / 3) + 1)); ok('quarter view has three month columns', (await o.locator('#grid th').count()) === 5 + 3 + 3);
+    await o.selectOption('#period', at(0, 1).getFullYear() + '-Q' + (Math.floor(at(0, 1).getMonth() / 3) + 1)); ok('quarter view has three month columns', (await o.locator('#grid th').count()) === 5 + 5 + 3);
     const [d] = await Promise.all([o.waitForEvent('download'), o.click('#book')]); if (shots) fs.copyFileSync(await d.path(), path.join(shots, 'office.xlsx'));
     await ctx.close();
   }
@@ -602,7 +628,7 @@ const entry = (id, empId, days, over = {}) => ({ v: 2, id, empId, project: 'P-24
 
   const run = async (fn) => { try { await fn(); } catch (e) { ok(fn.name + ' finished', false, e.message.split('\n').slice(0, 3).join(' ')); } };
   const only = (process.argv[4] || '').split(',').filter(Boolean), pick = (fn) => !only.length || only.includes(fn.name); // optional: names of the groups to run
-  await Promise.all([samples, journeys, times, replacements, stages, look, correcting, approvals, reports, lists, sending, account, dark, controls, failures, sizes, authenticator].filter(pick).map(run));
+  await Promise.all([samples, journeys, times, overtime, replacements, stages, look, correcting, approvals, reports, lists, sending, account, dark, controls, failures, sizes, authenticator].filter(pick).map(run));
   if (pick(updates)) await run(updates); // on its own: it changes what the server sends
   ok('no page errors', !errors.length, errors.join(' | '));
   console.log(`\n${pass} passed, ${fail} failed`);

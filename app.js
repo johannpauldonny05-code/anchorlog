@@ -92,22 +92,24 @@ const matches = async (id, pw, rec) => rec.test ? pw === rec.test : typeof rec =
 // ---------- hour entries: text and rules ----------
 function breakdownText(l) {
   if (l.v !== 2) return 'Rope ' + fmtH(l.rope) + ' · Non-rope ' + fmtH(l.nonrope) + ' · OT ' + fmtH(l.ot);
-  return CATS.filter((c) => l[c.k] > 0).map((c) => c.label + ' ' + fmtH(l[c.k])).join(' · ') + (l.ot > 0 ? ' · includes OT ' + fmtH(l.ot) : '');
+  return CATS.filter((c) => l[c.k] > 0).map((c) => c.label + ' ' + fmtH(l[c.k])).join(' · ') + (l.ot > 0 ? ' · includes OT ' + otText(l) : '');
 }
+// "3 h (2 h normal, 1 h night)", or "3 h normal" when it is all of one kind.
+const otText = (l) => { const n = nightOt(l), d = normalOt(l); return n && d ? fmtH(l.ot) + ' (' + fmtH(d) + ' normal, ' + fmtH(n) + ' night)' : fmtH(l.ot) + (n ? ' night' : ' normal'); };
 // A shift drawn as a length of rope, one stretch per category. The line under its end is the overtime.
 const partsOf = (l) => l.v === 2 ? CATS.map((c) => [c.k, l[c.k] || 0, c.label]) : [['old', entryHours(l), 'Not categorised']];
 function ropeHtml(l, cls = '', style = '') {
   const tot = l.total || entryHours(l);
   return '<span class="ropewrap ' + cls + '" style="' + style + '" aria-hidden="true"><span class="rope">' + partsOf(l).filter(([, h]) => h > 0).map(([k, h]) => '<i class="k-' + k + '" style="--h:' + h + '"></i>').join('') + '</span>' + (l.ot > 0 && tot ? '<u style="width:' + Math.min(100, l.ot / tot * 100) + '%"></u>' : '') + '</span>';
 }
-const keyHtml = (l) => partsOf(l).filter(([, h]) => h > 0).map(([k, h, t]) => '<span class="key"><i class="sw k-' + k + '"></i>' + t + ' ' + fmtH(h) + '</span>').join('') + (l.ot > 0 ? '<span class="key"><i class="otk"></i>Overtime ' + fmtH(l.ot) + '</span>' : '');
+const keyHtml = (l) => partsOf(l).filter(([, h]) => h > 0).map(([k, h, t]) => '<span class="key"><i class="sw k-' + k + '"></i>' + t + ' ' + fmtH(h) + '</span>').join('') + (l.ot > 0 ? '<span class="key"><i class="otk"></i>Overtime ' + otText(l) + '</span>' : '');
 const COIL = '<svg class="coil" viewBox="0 0 120 84" fill="none" stroke="currentColor" stroke-width="5" aria-hidden="true"><ellipse cx="56" cy="46" rx="42" ry="28"/><ellipse cx="56" cy="46" rx="31" ry="19"/><ellipse cx="56" cy="46" rx="20" ry="10"/><path d="M50 14c-5 20-5 44 0 64M61 14c5 20 5 44 0 64M96 56c6 10 12 14 20 14"/></svg>';
 const emptyHtml = (title, text) => '<div class="empty">' + COIL + '<strong>' + title + '</strong><p>' + text + '</p></div>';
 // What still needs fixing before a split can be submitted; empty when it is valid.
 function splitProblems(total, split, ot) {
   const p = [];
   if (Math.abs(sumCats(split) - total) > 0.001) p.push({ at: 'work', t: Math.abs(sumCats(split)) < 0.001 ? 'Choose the kind of work' : 'The hours must add up to ' + fmtH(total) });
-  if (ot > total + 0.001) p.push({ at: 'ot', t: 'Overtime can\'t be more than ' + fmtH(total) });
+  if (ot > mostOt(total) + 0.001) p.push({ at: 'ot', t: mostOt(total) ? 'Overtime can\'t be more than ' + fmtH(mostOt(total)) : 'No overtime: this shift is not over ' + NORMAL_HOURS + ' hours' });
   return p;
 }
 // ---------- state ----------
@@ -206,9 +208,9 @@ const KIND = { log: 'log', bulk: 'bulk', update: 'upd', pass: 'pass' };
 const WIZ = {
   log: { form: 'logForm', screen: 'log', q: 'lQ', hint: 'submitHint', at: 0, problems: () => check().problems, resume: () => !!sel, steps: [
     { id: 'who', q: 'Who worked?', tap: true }, { id: 'project', q: 'Which project?', tap: true, skip: () => !!sel && projectsOf(emp(sel)).length === 1 && !!$('client').value },
-    { id: 'when', q: 'When did they work?' }, { id: 'work', q: 'Share the hours' }, { id: 'ot', q: 'Any overtime?' }, { id: 'check', q: 'Is this right?' }] },
+    { id: 'when', q: 'When did they work?' }, { id: 'work', q: 'Share the hours' }, { id: 'ot', q: 'Any overtime?', skip: () => { const c = check(); return !c.ot && !mostOt(c.d); } }, { id: 'check', q: 'Is this right?' }] },
   bulk: { form: 'bulkForm', screen: 'bulk', q: 'bQ', hint: 'bulkHint', at: 0, problems: () => bulkProblems(liveLogs()), resume: () => !!$('bProject').value, steps: [
-    { id: 'project', q: 'Which project?', tap: true }, { id: 'who', q: 'Who worked?' }, { id: 'when', q: 'When did they work?' }, { id: 'work', q: 'Share the hours' }, { id: 'ot', q: 'Any overtime?' }, { id: 'check', q: 'Is this right?' }] },
+    { id: 'project', q: 'Which project?', tap: true }, { id: 'who', q: 'Who worked?' }, { id: 'when', q: 'When did they work?' }, { id: 'work', q: 'Share the hours' }, { id: 'ot', q: 'Any overtime?', skip: () => { const g = hoursOf(groupHours()); return !g.ot && !mostOt(g.d); } }, { id: 'check', q: 'Is this right?' }] },
   upd: { form: 'updForm', screen: 'update', q: 'uQ', hint: 'updHint', at: 0, problems: () => updProblems(), resume: () => !!draftNote.upd, steps: [
     { id: 'day', q: 'Which shift?' }, { id: 'site', q: 'Which site?' }, { id: 'times', q: 'What times?' }, { id: 'crew', q: 'How many people?' }, { id: 'done', q: 'What was done today?' }] },
   // check: runs before Next leaves the step, and stops there if it throws. To ask for more proof, add a step to this list.
@@ -218,7 +220,7 @@ const WIZ = {
 const lastStep = (w) => w.steps.length - 1;
 // Where to carry on: the first step with something missing, or the last step.
 const firstOpen = (w) => { const p = w.problems(), i = w.steps.findIndex((x) => p.some((y) => y.at === x.id)); return i < 0 ? lastStep(w) : i; };
-function wizOpen(kind) { const w = WIZ[kind]; w.ret = false; w.at = editing && kind === 'log' ? lastStep(w) : w.resume() ? firstOpen(w) : 0; w.from = w.seen = w.at; openNote(w); }
+function wizOpen(kind) { const w = WIZ[kind]; w.ret = false; w.skipped = new Set(); w.at = editing && kind === 'log' ? lastStep(w) : w.resume() ? firstOpen(w) : 0; w.from = w.seen = w.at; openNote(w); }
 function openNote(w) { const n = $(w.form).querySelector('[data-in=check] .note'); if (n) n.open = !!n.querySelector('textarea').value.trim(); }
 function wizGo(kind, to) {
   const w = WIZ[kind], i = typeof to === 'number' ? to : w.steps.findIndex((x) => x.id === to), back = i < w.at, f = $(w.form);
@@ -236,8 +238,12 @@ async function wizNext(kind) {
     try { await w.steps[w.at].check(); } catch (e) { w.fail(e); return; } finally { w.busy = false; }
     if (screen !== w.screen || w.steps[w.at].id !== here) return;
   }
-  if (w.ret) { wizGo(kind, firstOpen(w)); return; } // on to anything the change left open, then back to the last step
-  let i = w.at + 1; while (i < lastStep(w) && w.steps[i].skip && w.steps[i].skip()) i++;
+  if (w.ret) { // on to anything the change left open, then back to the last step
+    const open = firstOpen(w), i = open < lastStep(w) ? -1 : w.steps.findIndex((x) => w.skipped.has(x.id) && !x.skip()); // a question that was left out may matter now, such as overtime on a longer shift
+    if (i >= 0) w.skipped.delete(w.steps[i].id);
+    wizGo(kind, i < 0 ? open : i); return;
+  }
+  let i = w.at + 1; while (i < lastStep(w) && w.steps[i].skip && w.steps[i].skip()) { w.skipped.add(w.steps[i].id); i++; }
   wizGo(kind, Math.min(i, lastStep(w)));
 }
 function wizBack(kind) {
@@ -549,7 +555,7 @@ function check() {
   if (clash) need('when', 'This time is already logged');
   if (!$('project').value) need('project', 'Choose a project');
   if (!$('client').value) need('project', 'Choose a client');
-  return { d, split, ot, sum, problems, clash };
+  return { a, b, d, split, ot, sum, problems, clash };
 }
 const LATE = 'The start can\'t be after today';
 // How many days back hours can be logged. 1 means today and the day before.
@@ -571,7 +577,19 @@ function showBreakdown(box, c) {
   box.classList.toggle('hasot', c.ot > 0);
   box.querySelectorAll('[data-ot]').forEach((b) => b.setAttribute('aria-pressed', (b.dataset.ot === '1') === c.ot > 0));
   box.querySelectorAll('[data-fill]').forEach((b) => { b.disabled = !can; b.querySelector('small').textContent = can ? 'Add ' + fmtH(left) : ''; });
-  box.querySelector('[data-oterr]').classList.toggle('hide', !(c.d > 0 && c.ot > c.d + 0.001));
+  const most = c.d <= 24 ? mostOt(c.d) : 0, yes = box.querySelector('[data-ot="1"]'), over = c.d > 0 && c.ot > most + 0.001;
+  yes.disabled = !most; box.dataset.most = most;
+  box.querySelector('[data-oterr]').classList.toggle('hide', !over);
+  box.querySelector('[data-oterr]').textContent = most ? 'Overtime can\'t be more than ' + fmtH(most) + ' here. The first ' + NORMAL_HOURS + ' hours are normal work.' : 'This shift is not over ' + NORMAL_HOURS + ' hours, so it has no overtime. Tap No.';
+  put(box.querySelector('[data-otbar]'), c.d > 0 && c.d <= 24 && !over ? otBarHtml(c, c.ot, most) : '');
+}
+// The shift as a bar from start to finish, with the overtime at its end. Night and normal overtime are worked out from the clock.
+function otBarHtml(c, ot, most) {
+  const parts = otParts(c.a, c.b, ot), work = round2(c.d - ot), first = new Date(c.a.getTime() + NORMAL_HOURS * 3600000);
+  return '<div class="otbar" aria-hidden="true"><i style="--h:' + work + '">' + (work / c.d > 0.2 ? 'Work ' + fmtH(work) : '') + '</i>' + parts.map((p) => '<i class="' + (p.night ? 'nt' : 'dy') + '" style="--h:' + p.h + '">' + (p.h / c.d > 0.13 ? fmtH(p.h) : '') + '</i>').join('') + '</div>' +
+    '<div class="otends" aria-hidden="true"><span>' + fmtT(c.a) + '</span><span>' + fmtT(c.b) + '</span></div>' +
+    (parts.length ? '<ul class="otlist">' + parts.map((p) => '<li class="' + (p.night ? 'nt' : 'dy') + '"><span class="picbox">' + (p.night ? MOON : SUN) + '</span><span class="grow">' + (p.night ? 'Night overtime' : 'Normal overtime') + '<small>' + fmtT(p.from) + ' to ' + fmtT(p.to) + '</small></span><strong>' + fmtH(p.h) + '</strong></li>').join('') + '</ul>'
+      : '<p class="hint">The first ' + NORMAL_HOURS + ' hours are normal work. ' + (most ? 'Overtime can start at ' + fmtT(first) + '.' : 'This shift has no overtime.') + '</p>');
 }
 const stepperHtml = (v, k, label, id) => '<span class="stepper"><button type="button" data-step="-1" aria-label="Less ' + label + '">−</button><input data-f="' + k + '"' + (id ? ' id="' + k + '"' : '') + ' value="' + esc(v[k]) + '" type="number" inputmode="decimal" min="0" step="0.5" placeholder="0" aria-label="' + label + ' hours"><button type="button" data-step="1" aria-label="More ' + label + '">+</button></span>';
 // A small picture for each kind of work: a wall and rope, or tools, on land or over water.
@@ -584,11 +602,11 @@ const WORK_PIC = { onRope: ROPER + LAND, onOther: WORKER + LAND, offRope: ROPER 
 function hoursHtml(v, ids) {
   return '<div data-part="work"><div class="share"><div class="ropewrap" aria-hidden="true"><div class="rope big">' + CATS.map((c) => '<i class="z k-' + c.k + '" style="--h:0"></i>').join('') + '<i class="k-rest" style="--h:1"></i></div></div><p class="sum" data-bd' + (ids ? ' id="bd"' : '') + ' role="status"></p></div>' +
     CATS.map((c) => '<div class="split"><button type="button" class="put" data-fill="' + c.k + '"><span class="picbox k-' + c.k + '">' + pic(WORK_PIC[c.k]) + '</span><span>' + c.label + '<small></small></span></button>' + stepperHtml(v, c.k, c.label, ids) + '</div>').join('') + '</div>' +
-    '<div data-part="ot"><p class="otask">Overtime?</p><div class="seg big" role="group" aria-label="Overtime"><button type="button" data-ot="0">No</button><button type="button" data-ot="1">Yes</button></div><div class="othours"><div class="split"><span class="put"><span>Overtime hours<small>Already counted in the total</small></span></span>' + stepperHtml(v, 'ot', 'Overtime', ids) + '</div></div><div class="err hide" data-oterr' + (ids ? ' id="otErr"' : '') + '>Overtime can\'t be more than the total time.</div></div>';
+    '<div data-part="ot"><p class="otask">Overtime?</p><div class="seg big" role="group" aria-label="Overtime"><button type="button" data-ot="0">No</button><button type="button" data-ot="1">Yes</button></div><div class="othours"><div class="split"><span class="put"><span>Overtime hours<small>Already counted in the total</small></span></span>' + stepperHtml(v, 'ot', 'Overtime', ids) + '</div></div><div class="err hide" data-oterr' + (ids ? ' id="otErr"' : '') + '></div><div data-otbar role="status"></div></div>';
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-ot]'); if (!b) return;
-  const box = b.closest('[data-own], #split, #bHours'), i = box.querySelector('[data-f=ot]'), v = b.dataset.ot === '1' ? num(i.value) || 1 : '';
+  const box = b.closest('[data-own], #split, #bHours'), i = box.querySelector('[data-f=ot]'), v = b.dataset.ot === '1' ? num(i.value) || +box.dataset.most : ''; // Yes starts with everything after the first 9 hours
   if (i.value !== String(v)) { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); }
   if (!box.dataset.own && !v) answered(box.id === 'split' ? 'log' : 'bulk');
 });
@@ -613,6 +631,7 @@ document.addEventListener('click', (e) => {
     const c = own ? personHours(own.dataset.own) : s.closest('#bHours') ? hoursOf(groupHours()) : check(), left = round2(c.d - c.sum);
     if (left > 0 && left < 1) add = left;
   }
+  if (i.dataset.f === 'ot' && by > 0) add = Math.max(0, Math.min(add, +i.closest('[data-own], #split, #bHours').dataset.most - num(i.value)));
   i.value = round2(Math.max(0, num(i.value) + add)) || ''; i.dispatchEvent(new Event('input', { bubbles: true }));
 });
 const spanText = (a, b) => fmtDate(a) + ', ' + fmtT(a) + ' to ' + (dayKey(a) === dayKey(b) ? '' : fmtDate(b) + ' ') + fmtT(b);
@@ -623,13 +642,13 @@ function renderLog() {
   const e = sel && emp(sel), a = parseLocal($('start').value), b = parseLocal($('end').value);
   $('lBy').textContent = e && WIZ.log.steps[WIZ.log.at].id !== 'who' ? [e.name, e.level, e.role].filter(Boolean).join(' · ') : '';
   $('timeErr').classList.toggle('hide', c.d > 0);
-  $('durLabel').textContent = c.d > 0 ? fmtH(c.d) : '–';
+  $('durLabel').textContent = c.d > 0 ? fmtH(c.d) : '–'; showSlide('lSlide', c.d);
   showBreakdown($('split'), c); paintTiles();
   $('clash').innerHTML = c.clash ? esc(clashText(c.clash)) + '. Choose another time.' + (c.clash.by === me ? '<br><button type="button" class="link" data-see="' + esc(c.clash.id) + '">See that entry</button>' : '') : '';
   $('clash').classList.toggle('hide', !c.clash);
   pickRows('project', prjName); pickRows('client', cliName);
   $('clientWrap').classList.toggle('hide', !$('project').value);
-  $('lCheck').innerHTML = '<p class="sumup"><strong>' + (c.d > 0 ? fmtH(c.d) : '–') + '</strong></p>' + ropeHtml({ v: 2, ...c.split, ot: c.ot }) + answerHtml('log', 'who', 'Person', e ? e.name : 'Not chosen') + answerHtml('log', 'project', 'Project', prjName($('project').value) || $('project').value || 'Not chosen', $('client').value && 'Client: ' + (cliName($('client').value) || $('client').value)) + answerHtml('log', 'when', 'Time', a && b ? spanText(a, b) : 'Not set') + answerHtml('log', 'work', 'Work', workText(c.split)) + answerHtml('log', 'ot', 'Overtime', c.ot ? fmtH(c.ot) : 'No');
+  $('lCheck').innerHTML = '<p class="sumup"><strong>' + (c.d > 0 ? fmtH(c.d) : '–') + '</strong></p>' + ropeHtml({ v: 2, ...c.split, ot: c.ot }) + answerHtml('log', 'who', 'Person', e ? e.name : 'Not chosen') + answerHtml('log', 'project', 'Project', prjName($('project').value) || $('project').value || 'Not chosen', $('client').value && 'Client: ' + (cliName($('client').value) || $('client').value)) + answerHtml('log', 'when', 'Time', a && b ? spanText(a, b) : 'Not set') + answerHtml('log', 'work', 'Work', workText(c.split)) + answerHtml('log', 'ot', 'Overtime', c.ot && a && b ? otText({ start: a, end: b, ot: c.ot }) : 'No');
   $('t-log').textContent = editing ? 'Change entry' : 'Log hours';
   $('submitLog').textContent = editing ? 'Send for approval' : 'Submit hours';
   showWhen('start', 'end', 'logWhen'); showDraftNote('log');
@@ -787,7 +806,7 @@ const askRow = (r) => '<button type="button" class="answer askrow" data-ask="' +
 function changesHtml(a, b) {
   const h = (x) => x ? fmtH(x) : 'None', time = (l) => spanText(new Date(l.start), new Date(l.end)), rows = [
     ['Person', (emp(a.empId) || { name: a.empId }).name, (emp(b.empId) || { name: b.empId }).name], ['Project', both(a.project, prjName(a.project)), both(b.project, prjName(b.project))], ['Client', both(a.client, cliName(a.client)), both(b.client, cliName(b.client))],
-    ['Time', time(a), time(b)], ['Total hours', fmtH(entryHours(a)), fmtH(entryHours(b))], ...(a.v === 2 ? CATS.map((c) => [c.label, h(a[c.k]), h(b[c.k])]) : [['Work', breakdownText(a), breakdownText(b)]]), ['Overtime', h(a.ot), h(b.ot)], ['Note', a.remarks || 'None', b.remarks || 'None']];
+    ['Time', time(a), time(b)], ['Total hours', fmtH(entryHours(a)), fmtH(entryHours(b))], ...(a.v === 2 ? CATS.map((c) => [c.label, h(a[c.k]), h(b[c.k])]) : [['Work', breakdownText(a), breakdownText(b)]]), ['Overtime', a.ot ? otText(a) : 'None', b.ot ? otText(b) : 'None'], ['Note', a.remarks || 'None', b.remarks || 'None']];
   return rows.filter(([, x, y]) => x !== y).map(([k, x, y]) => '<div><small>' + k + '</small><s>' + esc(x) + '</s><strong>' + esc(y) + '</strong></div>').join('');
 }
 // On the supervisor's first screen, only when there is something to say.
@@ -874,6 +893,25 @@ function setWhen(sId, eId, k) {
 }
 $('logWhen').onclick = (e) => { const b = e.target.closest('[data-when]'); if (b) setWhen('start', 'end', b.dataset.when); };
 $('bulkWhen').onclick = (e) => { const b = e.target.closest('[data-when]'); if (b) setWhen('bStart', 'bEnd', b.dataset.when); };
+
+// ---------- the hours slider ----------
+// Sets the finish by the number of hours after the start. It goes to 16 hours, or to 24 when the shift is already longer.
+let sliding = false;
+function showSlide(id, d) {
+  const r = $(id), box = r.parentNode, most = sliding ? +r.max : d > 16 ? 24 : 16, at = (v) => (Math.min(most, Math.max(1, v)) - 1) / (most - 1);
+  r.max = most; if (!sliding) r.value = d;
+  box.style.setProperty('--at', at(d)); box.style.setProperty('--nine', at(NORMAL_HOURS));
+  box.querySelector('.most').textContent = most + ' h'; r.setAttribute('aria-valuetext', fmtH(d));
+}
+[['lSlide', 'start', 'end'], ['bSlide', 'bStart', 'bEnd']].forEach(([id, s, e]) => {
+  $(id).oninput = (ev) => {
+    ev.stopPropagation(); sliding = true;
+    const a = parseLocal($(s).value) || new Date(dayKey(new Date()) + 'T07:00');
+    $(s).value = localInput(a); $(e).value = localInput(new Date(a.getTime() + $(id).value * 3600000));
+    $(e).dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  $(id).onchange = () => { sliding = false; RENDER[screen](); };
+});
 
 // ---------- the time wheel ----------
 // Tapping Start or Finish opens it. Turn the hours and minutes, or type the time; only the clock changes, not the date.
@@ -1125,7 +1163,7 @@ function renderBulk() {
   const logs = liveLogs(), n = bulk.picked.size, g = hoursOf(groupHours());
   $('bBy').textContent = WIZ.bulk.at ? prjName($('bProject').value) || $('bProject').value : '';
   $('bTimeErr').classList.toggle('hide', g.d > 0);
-  $('bDur').textContent = g.d > 0 ? fmtH(g.d) : '–';
+  $('bDur').textContent = g.d > 0 ? fmtH(g.d) : '–'; showSlide('bSlide', g.d);
   showBreakdown($('bHours'), g);
   pickRows('bProject', prjName); pickRows('bClient', cliName); $('bClientWrap').classList.toggle('hide', !$('bProject').value);
   showWhen('bStart', 'bEnd', 'bulkWhen'); showDraftNote('bulk');
@@ -1143,7 +1181,7 @@ function renderBulk() {
   $('bClash').classList.toggle('hide', !twice.length);
   $('bClash').innerHTML = !twice.length ? '' : '<strong>Already logged for this time:</strong><br>' + names.map(esc).join(', ') + '.' + (twice.length < n ? '<br><button type="button" class="btn ghost small" id="leaveOut">Leave ' + (twice.length === 1 ? esc(names[0]) : 'these ' + twice.length + ' people') + ' out</button>' : '<br>Choose another time.');
   const p = bulkProblems(logs);
-  $('bCheck').innerHTML = '<p class="sumup"><strong>' + plural(n, 'person', 'people') + '</strong></p>' + ropeHtml({ v: 2, ...g.split, ot: g.ot }) + answerHtml('bulk', 'project', 'Project', prjName($('bProject').value) || $('bProject').value || 'Not chosen') + answerHtml('bulk', 'who', 'People', plural(n, 'person', 'people')) + answerHtml('bulk', 'when', 'Time', g.a && g.b ? spanText(g.a, g.b) : 'Not set') + answerHtml('bulk', 'work', 'Work', workText(g.split)) + answerHtml('bulk', 'ot', 'Overtime', g.ot ? fmtH(g.ot) : 'No');
+  $('bCheck').innerHTML = '<p class="sumup"><strong>' + plural(n, 'person', 'people') + '</strong></p>' + ropeHtml({ v: 2, ...g.split, ot: g.ot }) + answerHtml('bulk', 'project', 'Project', prjName($('bProject').value) || $('bProject').value || 'Not chosen') + answerHtml('bulk', 'who', 'People', plural(n, 'person', 'people')) + answerHtml('bulk', 'when', 'Time', g.a && g.b ? spanText(g.a, g.b) : 'Not set') + answerHtml('bulk', 'work', 'Work', workText(g.split)) + answerHtml('bulk', 'ot', 'Overtime', g.ot && g.a && g.b ? otText({ start: g.a, end: g.b, ot: g.ot }) : 'No');
   $('submitBulk').textContent = n ? 'Submit for ' + plural(n, 'person', 'people') : 'Submit hours';
   wizPaint('bulk', p);
 }
@@ -1397,7 +1435,7 @@ function renderQuarter(logs) {
   const rows = CATS.map((c) => [c.label, t[c.k]]);
   if (t.old) rows.push(['Not categorised (older entries)', t.old]);
   $('irataRows').innerHTML = ropeHtml({ v: 2, ...t }, 'quarter') + rows.map(([k, h], i) => '<div><span><i class="sw k-' + (CATS[i] ? CATS[i].k : 'old') + '"></i>' + esc(k) + '</span><span>' + fmtH(h) + ' <small class="hint">' + pct(h) + '</small></span></div>').join('') +
-    '<div><span>Total</span><span>' + fmtH(t.total) + '</span></div><div><span>Of which OT</span><span>' + fmtH(t.ot) + '</span></div>';
+    '<div><span>Total</span><span>' + fmtH(t.total) + '</span></div><div><span>Of which OT</span><span>' + fmtH(t.ot) + '</span></div><div><span>Normal OT</span><span>' + fmtH(t.ot - t.otNight) + '</span></div><div><span>Night OT</span><span>' + fmtH(t.otNight) + '</span></div>';
 }
 $('quarter').onchange = () => { quarter = $('quarter').value; renderRecords(); };
 function totalsText(logs) {
