@@ -170,7 +170,7 @@ const hexOf = (b) => Buffer.from(b).toString('hex');
     w3.URL.createObjectURL = (b) => { const fr = new w3.FileReader(); fr.onload = () => { csv = fr.result; }; fr.readAsText(b); return 'blob:x'; };
     w3.HTMLAnchorElement.prototype.click = function () {};
     $(w3, 'exportCsv').onclick(); await sleep(200);
-    ok('CSV has the workbook\'s five columns in order', csv.includes('"Onshore On Ropes","Onshore Other","Offshore On Ropes","Offshore Other","Training","OT hours (part of total)"') && csv.includes('"10","4","1","2","1","2","1","",""') && csv.includes('"8","","","","","","1","6","1"'), csv.split('\n').pop());
+    ok('CSV has the workbook\'s five columns in order', csv.includes('"Onshore On Ropes","Onshore Other","Offshore On Ropes","Offshore Other","Training","OT hours (part of total)","Normal OT hours","Night OT hours"') && csv.includes('"10","4","1","2","1","2","1","1","0","",""') && csv.includes('"8","","","","","","1","1","0","6","1"'), csv.split('\n').pop());
     w3.close();
   }
 

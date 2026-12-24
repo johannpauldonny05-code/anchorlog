@@ -15,8 +15,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="AnchorLog">
-<script src="theme.js?v=1.7" data-app></script>
-<link rel="stylesheet" href="app.css?v=1.7">
+<script src="theme.js?v=1.8" data-app></script>
+<link rel="stylesheet" href="app.css?v=1.8">
 </head>
 <body>
 <div class="loading-new" id="loadingNew" role="status"><div><svg viewBox="0 0 70 150" preserveAspectRatio="xMidYMax meet" fill="none" stroke="currentColor" aria-hidden="true"><path d="M35-400V84" stroke-width="7"/><path d="M35-400V84" stroke="var(--slab)" stroke-width="7" stroke-dasharray="2 7"/><g stroke-width="7"><circle cx="35" cy="93" r="9"/><path d="M35 102v40M21 114h28M9 121c1 14 12 22 26 22s25-8 26-22"/></g></svg><h1>Updating AnchorLog</h1><p>Please wait. Your saved hours are safe.</p><div class="pay"><i></i></div></div></div>
@@ -68,7 +68,7 @@
       <button type="button" class="answer" data-test="SUP-01"><span class="grow"><strong>Sign in as supervisor</strong><small>ID SUP-01 · password supervisor-demo</small></span></button>
       <button type="button" class="answer" data-test="ADMIN-01"><span class="grow"><strong>Sign in as admin</strong><small>ID ADMIN-01 · password approver-demo</small></span></button>
     </section>
-    <p class="foot"><span id="demoHelp">Other demo IDs are SUP-07, SUP-12 and SUP-15. The first time, tap Create your password.<br></span>Everything is saved only on this phone. <span class="ver">Version 1.7 (demo)</span></p>
+    <p class="foot"><span id="demoHelp">Other demo IDs are SUP-07, SUP-12 and SUP-15. The first time, tap Create your password.<br></span>Everything is saved only on this phone. <span class="ver">Version 1.8 (demo)</span></p>
   </main>
 </section>
 
@@ -93,7 +93,7 @@
     <div id="crew"></div>
     <button class="goto hide" id="hSend" data-go="records"></button>
     <div class="tip hide" id="installTip"></div>
-    <p class="foot"><span class="ver">Version 1.7 (demo)</span></p>
+    <p class="foot"><span class="ver">Version 1.8 (demo)</span></p>
   </main>
 </section>
 
@@ -117,6 +117,7 @@
         <div class="when" id="logWhen"></div>
         <div class="span"><button type="button" class="tile"><small>Start</small><b></b><em></em><input type="hidden" id="start"></button><button type="button" class="tile"><small>Finish</small><b></b><em></em><input type="hidden" id="end"></button></div>
         <p class="dur"><span>Total</span><strong id="durLabel">10 h</strong></p>
+        <div class="slide"><input type="range" id="lSlide" min="1" max="16" step="0.5" value="10" aria-label="Hours from the start"><div class="marks" aria-hidden="true"><span>1 h</span><span class="nine">9 h</span><span class="most">16 h</span></div></div>
         <div class="err hide" id="timeErr">The start and finish are the same time.</div>
       </section>
       <section data-in="work ot" id="split"></section>
@@ -171,6 +172,7 @@
         <div class="when" id="bulkWhen"></div>
         <div class="span"><button type="button" class="tile"><small>Start</small><b></b><em></em><input type="hidden" id="bStart"></button><button type="button" class="tile"><small>Finish</small><b></b><em></em><input type="hidden" id="bEnd"></button></div>
         <p class="dur"><span>Total for each person</span><strong id="bDur">10 h</strong></p>
+        <div class="slide"><input type="range" id="bSlide" min="1" max="16" step="0.5" value="10" aria-label="Hours from the start"><div class="marks" aria-hidden="true"><span>1 h</span><span class="nine">9 h</span><span class="most">16 h</span></div></div>
         <div class="err hide" id="bTimeErr">The start and finish are the same time.</div>
       </section>
       <section data-in="work ot" id="bHours"></section>
@@ -340,7 +342,7 @@
     </details>
     <button type="button" class="setlink" data-signed data-go="auth"><span>Authenticator app</span><span class="hint" id="authNow"></span></button>
     <details class="note setrow"><summary>App version</summary>
-      <p style="margin:0 0 14px"><span class="ver">Version 1.7 (demo)</span></p>
+      <p style="margin:0 0 14px"><span class="ver">Version 1.8 (demo)</span></p>
       <button type="button" class="btn ghost" id="checkUpdate">Check for an update</button>
     </details>
     <details class="note setrow"><summary>For the office</summary>
@@ -413,11 +415,11 @@
 </div></div>
 <div class="toast hide" id="toast" role="status"></div>
 
-<script src="shared.js?v=1.7" defer></script>
-<script src="sample.js?v=1.7" defer></script>
-<script src="vendor/qrcode.js?v=1.7" defer></script>
-<script src="authenticator.js?v=1.7" defer></script>
-<script src="approvals.js?v=1.7" defer></script>
-<script src="app.js?v=1.7" defer></script>
+<script src="shared.js?v=1.8" defer></script>
+<script src="sample.js?v=1.8" defer></script>
+<script src="vendor/qrcode.js?v=1.8" defer></script>
+<script src="authenticator.js?v=1.8" defer></script>
+<script src="approvals.js?v=1.8" defer></script>
+<script src="app.js?v=1.8" defer></script>
 </body>
 </html>

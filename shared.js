@@ -21,14 +21,33 @@ const CATS = [
   { k: 'offOther', label: 'Offshore not on rope', csv: 'Offshore Other' },
   { k: 'training', label: 'Training', csv: 'Training' }
 ];
+const OT_HEAD = ['Of which OT', 'Normal OT', 'Night OT'];
+const otCells = (t) => [round2(t.ot), round2(t.ot - t.otNight), round2(t.otNight)];
 const LEVELS = ['Manager', 'L3', 'L2', 'L1', 'Other'];
 const sumCats = (x) => CATS.reduce((a, c) => a + (x[c.k] || 0), 0);
 const entryHours = (l) => l.v === 2 ? sumCats(l) : l.rope + l.nonrope + l.ot;
+// Overtime is the last part of a shift. The first 9 hours are always normal work.
+// Between 22:00 and 04:00 it counts as night overtime; at any other time it is normal overtime.
+const NORMAL_HOURS = 9, NIGHT_FROM = 22, NIGHT_TO = 4;
+const mostOt = (total) => Math.max(0, round2(total - NORMAL_HOURS));
+// The overtime as pieces of the clock, in order: { night, from, to, h }.
+function otParts(start, end, ot) {
+  const to = new Date(end), from = new Date(to.getTime() - (ot || 0) * 3600000), out = [];
+  for (let at = from; at < to;) {
+    const h = at.getHours(), night = h >= NIGHT_FROM || h < NIGHT_TO, next = new Date(at); // the next time the kind changes
+    next.setHours(night ? NIGHT_TO : NIGHT_FROM, 0, 0, 0); if (next <= at) next.setDate(next.getDate() + 1);
+    const stop = next < to ? next : to;
+    out.push({ night, from: at, to: stop, h: (stop - at) / 3600000 }); at = stop;
+  }
+  return out;
+}
+const nightOt = (l) => round2(otParts(l.start, l.end, l.ot).reduce((a, p) => a + (p.night ? p.h : 0), 0));
+const normalOt = (l) => round2((l.ot || 0) - nightOt(l));
 function categoryTotals(logs) {
-  const t = { ot: 0, old: 0, total: 0 };
+  const t = { ot: 0, otNight: 0, old: 0, total: 0 };
   CATS.forEach((c) => { t[c.k] = 0; });
   logs.forEach((l) => {
-    t.total += entryHours(l); t.ot += l.ot || 0;
+    t.total += entryHours(l); t.ot += l.ot || 0; t.otNight += nightOt(l);
     if (l.v === 2) CATS.forEach((c) => { t[c.k] += l[c.k] || 0; }); else t.old += entryHours(l);
   });
   return t;
@@ -57,11 +76,11 @@ function groupRows(rows, keyOf) {
 }
 function gridTable(rows, period, lead, keyOf) {
   const cols = periodColumns(period);
-  const head = [...lead.map((l) => l.label), 'Total hours', 'Of which OT', 'Days worked', ...cols.map((c) => c.label)];
+  const head = [...lead.map((l) => l.label), 'Total hours', ...OT_HEAD, 'Days worked', ...cols.map((c) => c.label)];
   const line = (group) => {
     const byCol = {}; group.forEach((r) => { const k = cols[0].of(r.start); byCol[k] = (byCol[k] || 0) + entryHours(r); });
     const t = categoryTotals(group);
-    return [round2(t.total), round2(t.ot), new Set(group.map((r) => r.empId + dayKey(new Date(r.start)))).size, ...cols.map((c) => byCol[c.key] ? round2(byCol[c.key]) : '')];
+    return [round2(t.total), ...otCells(t), new Set(group.map((r) => r.empId + dayKey(new Date(r.start)))).size, ...cols.map((c) => byCol[c.key] ? round2(byCol[c.key]) : '')];
   };
   const body = groupRows(rows, keyOf).map(([, g]) => [...lead.map((l) => l.get(g[0])), ...line(g)]);
   if (body.length) body.push(['Total', ...lead.slice(1).map(() => ''), ...line(rows)]);
@@ -72,15 +91,15 @@ const employeeTable = (rows, p) => gridTable(rows, p, EMP_LEAD, (r) => r.empId);
 const projectTable = (rows, p) => gridTable(rows, p, [{ label: 'Project', get: (r) => r.project }, { label: 'Project name', get: (r) => r.projectName }, ...EMP_LEAD], (r) => r.project + ' ' + r.empId);
 function irataTable(rows) {
   const old = rows.some((r) => r.v !== 2), unset = rows.some((r) => !r.level);
-  const line = (name, g) => { const t = categoryTotals(g); return [name, ...CATS.map((c) => round2(t[c.k])), ...(old ? [round2(t.old)] : []), round2(t.total), round2(t.ot)]; };
-  return [['Level', ...CATS.map((c) => c.csv), ...(old ? ['Not categorised'] : []), 'Total hours', 'Of which OT'],
+  const line = (name, g) => { const t = categoryTotals(g); return [name, ...CATS.map((c) => round2(t[c.k])), ...(old ? [round2(t.old)] : []), round2(t.total), ...otCells(t)]; };
+  return [['Level', ...CATS.map((c) => c.csv), ...(old ? ['Not categorised'] : []), 'Total hours', ...OT_HEAD],
     ...LEVELS.map((lv) => line(lv, rows.filter((r) => r.level === lv))),
     ...(unset ? [line('Level not set', rows.filter((r) => !r.level))] : []), line('Total', rows)];
 }
 function entryTable(rows) {
   const old = rows.some((r) => r.v !== 2); // extra columns only when older entries are present
-  return [['Employee ID', 'Employee name', 'IRATA level', 'Project', 'Client', 'Start', 'End', 'Total hours', ...CATS.map((c) => c.csv), 'OT hours (part of total)', ...(old ? ['Uncategorised rope hours', 'Uncategorised non-rope hours'] : []), 'Remarks', 'Logged by', 'Logged at', 'Corrected'],
-    ...rows.map((r) => { const s = new Date(r.start), e = new Date(r.end); return [r.empId, r.empName, r.level, r.project, r.client, dayKey(s) + ' ' + fmtT(s), dayKey(e) + ' ' + fmtT(e), round2(entryHours(r)), ...CATS.map((c) => r.v === 2 ? r[c.k] : ''), r.ot, ...(old ? (r.v === 2 ? ['', ''] : [r.rope, r.nonrope]) : []), r.remarks, r.byName + ' (' + r.by + ')', dayKey(new Date(r.at)) + ' ' + fmtT(new Date(r.at)), r.changed ? 'Yes' + (r.ok ? ', approved by ' + (r.ok.byName || r.ok.by) : '') : '']; })];
+  return [['Employee ID', 'Employee name', 'IRATA level', 'Project', 'Client', 'Start', 'End', 'Total hours', ...CATS.map((c) => c.csv), 'OT hours (part of total)', 'Normal OT hours', 'Night OT hours', ...(old ? ['Uncategorised rope hours', 'Uncategorised non-rope hours'] : []), 'Remarks', 'Logged by', 'Logged at', 'Corrected'],
+    ...rows.map((r) => { const s = new Date(r.start), e = new Date(r.end); return [r.empId, r.empName, r.level, r.project, r.client, dayKey(s) + ' ' + fmtT(s), dayKey(e) + ' ' + fmtT(e), round2(entryHours(r)), ...CATS.map((c) => r.v === 2 ? r[c.k] : ''), r.ot, normalOt(r), nightOt(r), ...(old ? (r.v === 2 ? ['', ''] : [r.rope, r.nonrope]) : []), r.remarks, r.byName + ' (' + r.by + ')', dayKey(new Date(r.at)) + ' ' + fmtT(new Date(r.at)), r.changed ? 'Yes' + (r.ok ? ', approved by ' + (r.ok.byName || r.ok.by) : '') : '']; })];
 }
 function timesheetBook(rows, period) {
   const list = rows.filter((r) => inPeriod(r.start, period)).sort((a, b) => a.start.localeCompare(b.start) || a.empId.localeCompare(b.empId));
